@@ -1,0 +1,317 @@
+import { useEffect, useRef } from 'react'
+import { useTranslate } from '../i18n/index.js'
+import { SETTINGS_WRITE_ERROR_EVENT, useSettings } from '../services/settings.js'
+import { useIsMobile, useMobileViewport, usePreventPageScroll } from './viewport.js'
+import {
+  bindChatPersistence,
+  initChat,
+  newChat,
+  retrySaveSessions,
+  selectSession,
+  sendMessage,
+  useChatStore,
+} from '../services/chat/store.js'
+import { setDraftText } from '../services/chat/drafts.js'
+import { consumePendingTask } from '../services/taskScheduler.js'
+import { removeTask } from '../services/tasks.js'
+import { SearchPanel } from '../components/search/SearchPanel.js'
+import { closeSearchPanel } from '../components/search/searchPanelState.js'
+import { BrowserPane } from '../components/browser/BrowserPane.js'
+import { useBrowserPaneUi } from '../services/web/browserPane.js'
+import { SessionView } from '../components/session/SessionView.js'
+import { MobileHeader } from '../components/session/MobileHeader.js'
+import { Welcome } from '../components/session/Welcome.js'
+import { ensureApiKey } from '../components/settings/settingsDialogState.js'
+import { ensureBuiltinSkills } from '../services/skills/skills.js'
+import { consumeMcpImports, startLocalAiServer } from '../services/bridge/localAiServer.js'
+import { refreshMcpTools } from '../services/mcp/client.js'
+import { executeAgentTool } from '../services/agent/tools.js'
+import { consumePendingKyQuote, initKyQuoteReceiver } from '../services/bridge/kyQuote.js'
+import { consumePendingShare, initShareIntentReceiver } from '../services/bridge/shareIntent.js'
+import { initProjects } from '../services/projects/projects.js'
+import { ProjectDialog } from '../components/projects/ProjectDialog.js'
+import { SideChatPanel } from '../components/sideChat/SideChatPanel.js'
+import { WorkspacePreviewDialog } from '../components/workspace/WorkspacePreviewDialog.js'
+import { SettingsDialog } from '../components/settings/SettingsDialog.js'
+import { FeatureCenter } from '../components/features/FeatureCenter.js'
+import { VoiceCallScreen } from '../components/voiceCall/VoiceCallScreen.js'
+import { useVoiceCall } from '../components/voiceCall/voiceCallState.js'
+import { Toast } from '../components/base/Toast.js'
+import { ClawdCourier } from '../components/base/ClawdCourier.js'
+import { BackgroundRipple } from '../components/base/BackgroundRipple.js'
+import { AskUserDialog } from '../components/messages/AskUserDialog.js'
+import { useClawd } from '../components/base/clawdState.js'
+import { showToast } from '../components/base/toastState.js'
+import { onUploadNotice } from '../services/attachments.js'
+import { Button } from '../components/base/Button.js'
+import { stopReadAloud } from '../services/speech/readAloud.js'
+import { CollapsedSider } from '../components/sider/CollapsedSider.js'
+import { closeMobileSider } from '../components/sider/mobileSiderState.js'
+import { MobileSider, Sider } from '../components/sider/Sider.js'
+import { WorkspaceDialog } from '../components/workspace/WorkspaceDialog.js'
+import { GroupSettingsPage } from '../components/sider/GroupSettingsPage.js'
+import { closeWorkspace, useWorkspaceDialog } from '../components/workspace/workspaceDialogState.js'
+import { closeAppPage, useAppPage } from '../components/navigation/appPageState.js'
+import styles from './App.module.css'
+
+/**
+ * 排空 MCP 通道收到的 KY 导入包（本机连接器 /mcp 的 ky_import_bundle 工具写入队列），
+ * 逐个复用 import_ky_bundle 工具完成导入；同时消费待处理的 KY 引用。
+ * 启动与切前台时调用；单条失败不阻塞其余条目。
+ */
+const drainPendingKyImports = async (): Promise<void> => {
+  const payloads = await consumeMcpImports().catch(() => [] as string[])
+  for (const json of payloads) {
+    try {
+      await executeAgentTool(
+        'import_ky_bundle',
+        JSON.stringify({ json }),
+        { searchEnabled: false, searchApiKey: null },
+        new AbortController().signal
+      )
+    } catch {
+      // 单条导入失败（格式问题等）不阻塞队列其余条目与引用消费，避免反复重试同一坏包。
+    }
+  }
+  await consumePendingKyQuote()
+}
+
+export const App = () => {
+  const t = useTranslate()
+  const isMobile = useIsMobile()
+  const locale = useSettings((state) => state.locale)
+  // 移动端侧边栏以独立抽屉管理开合状态
+  const siderCollapsed = useSettings((state) => state.siderCollapsed) && !isMobile
+  const ready = useChatStore((state) => state.ready)
+  const initError = useChatStore((state) => state.initError)
+  const saveError = useChatStore((state) => Object.values(state.sessionSaveErrors).some(Boolean))
+  const importingHistory = useChatStore((state) => state.importingHistory)
+  const session = useChatStore((state) =>
+    state.activeId !== null && Object.hasOwn(state.sessionCache, state.activeId)
+      ? state.sessionCache[state.activeId]
+      : undefined
+  )
+  const sessionLoadError = useChatStore((state) =>
+    state.activeId === null ? false : state.sessionLoadErrors[state.activeId] === true
+  )
+  const frameRef = useMobileViewport(isMobile)
+  const streaming = useChatStore((state) =>
+    state.activeId === null ? false : Object.hasOwn(state.streaming, state.activeId)
+  )
+  const activeId = useChatStore((state) => state.activeId)
+  const voiceCallOpen = useVoiceCall((state) => state.open)
+  const workspaceTab = useWorkspaceDialog((state) => state.initialTab)
+  const appPage = useAppPage((state) => state.page)
+  const clawdMode = useClawd((state) => state.mode)
+  const browserPaneExpanded = useBrowserPaneUi((state) => state.open && !state.collapsed)
+  const pendingTaskRunning = useRef(false)
+
+  usePreventPageScroll(isMobile)
+
+  useEffect(() => {
+    document.documentElement.lang = locale
+  }, [locale])
+
+  useEffect(() => {
+    document.body.dataset.clawdMode = clawdMode
+  }, [clawdMode])
+
+  // 文件数、存储空间达到上限时，附件上只显示「上传失败」，原因用 toast 说明
+  useEffect(() => onUploadNotice(showToast), [])
+  useEffect(bindChatPersistence, [])
+  useEffect(() => {
+    const onSettingsWriteError = () => showToast(t('settingsSaveFailed'))
+    window.addEventListener(SETTINGS_WRITE_ERROR_EVENT, onSettingsWriteError)
+    return () => window.removeEventListener(SETTINGS_WRITE_ERROR_EVENT, onSettingsWriteError)
+  }, [t])
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
+        event.preventDefault()
+        closeAppPage()
+        newChat()
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [])
+
+  // 搜索结果面板只属于当前会话
+  useEffect(closeSearchPanel, [activeId])
+  // 内置浏览器打开时收起搜索面板，两个右栏不同时挤在右侧
+  useEffect(() => {
+    if (browserPaneExpanded) {
+      closeSearchPanel()
+    }
+  }, [browserPaneExpanded])
+  // 切换会话时停止朗读
+  useEffect(stopReadAloud, [activeId])
+  // 选中或新建会话后回到聊天页；移动端同时收起抽屉。
+  useEffect(closeAppPage, [activeId])
+  useEffect(closeMobileSider, [activeId, isMobile])
+  useEffect(() => {
+    if (isMobile && appPage !== 'chat') {
+      closeMobileSider()
+    }
+  }, [appPage, isMobile])
+
+  useEffect(() => {
+    void initChat()
+    void initProjects()
+    void ensureBuiltinSkills().catch(() => {
+      // Web 端或插件不可用时跳过内置技能初始化。
+    })
+    void startLocalAiServer().catch(() => {
+      // 非安卓端或插件不可用时跳过本机连接器。
+    })
+    void refreshMcpTools().catch(() => {
+      // MCP 服务器未配置或不可达时跳过（设置里启用后会自动刷新）。
+    })
+    // 首次打开先在设置里输入 API Key
+    ensureApiKey()
+  }, [])
+
+  useEffect(() => {
+    const runPendingTask = async () => {
+      if (!ready || pendingTaskRunning.current) {
+        return
+      }
+      pendingTaskRunning.current = true
+      try {
+        const task = await consumePendingTask()
+        if (task?.id && task.prompt) {
+          const targetSessionId = useChatStore.getState().activeId
+          closeWorkspace()
+          setDraftText(targetSessionId, task.prompt)
+          if (!task.repeat || task.repeat === 'once') {
+            removeTask(task.id)
+          }
+          showToast(task.title ? `定时任务：${task.title}` : '定时任务已触发')
+          if (!sendMessage(targetSessionId)) {
+            showToast('定时任务已打开，但消息未发送，请检查 API 设置')
+          }
+        }
+      } finally {
+        pendingTaskRunning.current = false
+      }
+    }
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') {
+        void runPendingTask()
+        void drainPendingKyImports()
+        void consumePendingShare()
+      }
+    }
+    const onScheduledTask = () => void runPendingTask()
+    void runPendingTask()
+    document.addEventListener('visibilitychange', onVisible)
+    window.addEventListener('focus', onVisible)
+    window.addEventListener('scheduled-task', onScheduledTask)
+    return () => {
+      document.removeEventListener('visibilitychange', onVisible)
+      window.removeEventListener('focus', onVisible)
+      window.removeEventListener('scheduled-task', onScheduledTask)
+    }
+  }, [ready])
+
+  useEffect(() => {
+    if (!ready) {
+      return
+    }
+    void drainPendingKyImports()
+    void consumePendingShare()
+    // MCP 通道随时可能投递导入包/引用：前台时定时排空（队列为空时仅一次原生调用，开销可忽略）。
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        void drainPendingKyImports()
+      }
+    }, 15_000)
+    const unlisten = initKyQuoteReceiver()
+    const unlistenShare = initShareIntentReceiver()
+    return () => {
+      window.clearInterval(timer)
+      unlisten()
+      unlistenShare()
+    }
+  }, [ready])
+
+  return (
+    <>
+      <div ref={frameRef} className={styles.frame}>
+        {isMobile ? <MobileSider /> : siderCollapsed ? null : <Sider />}
+        <main className={styles.main}>
+          {saveError ? (
+            <div className={styles.saveError} role="alert">
+              <span>{t('sessionSaveFailed')}</span>
+              <Button
+                variant="outlined"
+                size="s"
+                disabled={importingHistory}
+                onClick={retrySaveSessions}
+              >
+                {t('retry')}
+              </Button>
+            </div>
+          ) : null}
+          <div className={styles.content}>
+            {siderCollapsed ? <CollapsedSider /> : null}
+            {appPage === 'features' ? (
+              <FeatureCenter />
+            ) : appPage === 'workspace' ? (
+              <WorkspaceDialog open initialTab={workspaceTab} onClose={closeWorkspace} />
+            ) : appPage === 'group' ? (
+              <GroupSettingsPage />
+            ) : appPage === 'settings' ? (
+              <SettingsDialog />
+            ) : !ready || (activeId !== null && !session) ? (
+              <div className={styles.loadingView}>
+                {isMobile ? <MobileHeader sessionId={activeId} /> : null}
+                <div className={styles.loadingState} role="status" aria-live="polite">
+                  <span>
+                    {(!ready ? initError : sessionLoadError)
+                      ? t(!ready ? 'sessionListLoadFailed' : 'sessionLoadFailed')
+                      : t('sessionLoading')}
+                  </span>
+                  {(!ready ? initError : sessionLoadError) ? (
+                    <Button
+                      variant="outlined"
+                      size="m"
+                      onClick={() => {
+                        if (!ready) {
+                          void initChat()
+                        } else if (activeId !== null) {
+                          selectSession(activeId)
+                        }
+                      }}
+                    >
+                      {t('retry')}
+                    </Button>
+                  ) : null}
+                </div>
+              </div>
+            ) : session ? (
+              <SessionView
+                session={session}
+                streaming={streaming}
+                siderCollapsed={siderCollapsed}
+              />
+            ) : (
+              <Welcome />
+            )}
+          </div>
+        </main>
+        {appPage === 'chat' && !voiceCallOpen ? <BrowserPane /> : null}
+        <SearchPanel />
+      </div>
+      {voiceCallOpen ? <VoiceCallScreen /> : null}
+      <BackgroundRipple />
+      <Toast />
+      <AskUserDialog />
+      <ProjectDialog />
+      <SideChatPanel />
+      <WorkspacePreviewDialog />
+      <ClawdCourier />
+    </>
+  )
+}

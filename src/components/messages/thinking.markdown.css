@@ -1,0 +1,109 @@
+.ds-think-content .ds-markdown {
+  font: calc(12.5px * var(--ui-font-scale)) / 1.68 var(--dsw-font-family);
+  color: color-mix(in srgb, var(--dsw-alias-label-secondary) 92%, transparent);
+
+  h1,
+  h2,
+  h3,
+  h4,
+  h5,
+  h6,
+  .ds-markdown-paragraph {
+    margin: 8px 0;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4,
+  h5,
+  h6 {
+    font: 600 calc(12.5px * var(--ui-font-scale)) / 1.68 var(--dsw-font-family);
+  }
+
+  code {
+    font: calc(12px * var(--ui-font-scale)) / 1.6 var(--ds-font-family-code);
+  }
+
+  pre {
+    margin: 10px 0;
+  }
+
+  hr {
+    margin: 16px 0;
+  }
+
+  blockquote {
+    margin: 8px 0;
+  }
+
+  ul,
+  ol {
+    margin: 8px 0;
+  }
+
+  th {
+    font: 600 calc(12.5px * var(--ui-font-scale)) / 1.68 var(--dsw-font-family);
+  }
+
+  td {
+    font: calc(12.5px * var(--ui-font-scale)) / 1.68 var(--dsw-font-family);
+  }
+
+  h3 + ul,
+  h4 + ul,
+  h5 + ul,
+  h6 + ul,
+  h3 + ol,
+  h4 + ol,
+  h5 + ol,
+  h6 + ol {
+    margin-top: 4px;
+  }
+
+  h3:has(+ ul),
+  h4:has(+ ul),
+  h5:has(+ ul),
+  h6:has(+ ul),
+  h3:has(+ ol),
+  h4:has(+ ol),
+  h5:has(+ ol),
+  h6:has(+ ol) {
+    margin-bottom: 4px;
+  }
+
+  .ds-markdown-paragraph + ul,
+  .ds-markdown-paragraph + ol {
+    margin-top: 4px;
+  }
+
+  .ds-markdown-paragraph:has(+ ol),
+  .ds-markdown-paragraph:has(+ ol) {
+    margin-bottom: 4px;
+  }
+
+  li > ul,
+  li > ol {
+    margin-top: 2px;
+  }
+
+  li > .ds-markdown-paragraph {
+    margin: 2px 0;
+  }
+
+  li:not(:first-child) {
+    margin-top: 2px;
+  }
+
+  li > *:first-child {
+    margin-top: 0;
+  }
+
+  .ds-markdown-cite {
+    margin: 0 2px;
+
+    + .ds-markdown-cite {
+      margin-left: 0;
+    }
+  }
+}

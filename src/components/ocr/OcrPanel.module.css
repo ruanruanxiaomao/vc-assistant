@@ -1,0 +1,166 @@
+.card {
+  display: flex;
+  box-sizing: border-box;
+  flex-direction: column;
+  gap: 16px;
+  width: 100%;
+  margin: 18px 0;
+  padding: 20px;
+  border: 1px solid var(--border-hairline);
+  border-radius: 20px;
+  color: var(--text-primary);
+  background: var(--bg-app);
+  box-shadow: 0 6px 18px rgba(61, 47, 35, 0.05);
+  font-family: var(--dsw-font-family);
+}
+
+.notice {
+  padding: 10px 12px;
+  border: 1px solid var(--border-hairline);
+  border-radius: 12px;
+  color: var(--text-secondary);
+  background: var(--glass-surface);
+  font-size: 11.5px;
+  line-height: 18px;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.fileMeta {
+  min-width: 0;
+  margin-left: auto;
+  overflow: hidden;
+  color: var(--text-muted);
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.progressBlock {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 12px;
+  border-radius: 12px;
+  background: var(--glass-surface);
+}
+
+.progressLabel {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  color: var(--text-secondary);
+  font-size: 11.5px;
+}
+
+.progressBlock progress {
+  width: 100%;
+  height: 8px;
+  overflow: hidden;
+  border: 0;
+  border-radius: 999px;
+  background: var(--border-hairline);
+  accent-color: var(--accent);
+}
+
+.progressBlock progress::-webkit-progress-bar {
+  border-radius: 999px;
+  background: var(--border-hairline);
+}
+
+.progressBlock progress::-webkit-progress-value {
+  border-radius: 999px;
+  background: var(--accent);
+  transition: width 160ms ease;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+.field input,
+.field textarea {
+  box-sizing: border-box;
+  width: 100%;
+  border: 1px solid var(--border-hairline);
+  border-radius: 12px;
+  outline: none;
+  color: var(--text-primary);
+  background: var(--glass-surface);
+  font: inherit;
+  font-size: 13px;
+  line-height: 20px;
+}
+
+.field input {
+  height: 40px;
+  padding: 0 12px;
+}
+
+.field textarea {
+  min-height: 220px;
+  padding: 12px;
+  resize: vertical;
+}
+
+.field input:focus,
+.field textarea:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 12%, transparent);
+}
+
+.field input:disabled,
+.field textarea:disabled {
+  opacity: 0.65;
+}
+
+.footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.footer p {
+  margin: 0;
+}
+
+.error {
+  padding: 10px 12px;
+  border: 1px solid color-mix(in srgb, #ef4444 30%, var(--border-hairline));
+  border-radius: 12px;
+  color: #dc2626;
+  background: color-mix(in srgb, #ef4444 7%, var(--bg-surface));
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.savedPath {
+  overflow-wrap: anywhere;
+  padding: 9px 11px;
+  border-radius: 10px;
+  color: var(--text-secondary);
+  background: var(--glass-surface);
+  font-family: var(--ds-font-family-code);
+  font-size: 11px;
+}
+
+@media not all and (min-width: 600px) {
+  .card {
+    padding: 16px;
+  }
+
+  .fileMeta {
+    width: 100%;
+    margin-left: 0;
+  }
+}

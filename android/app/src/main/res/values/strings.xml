@@ -1,0 +1,8 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">VC-assistant</string>
+    <string name="title_activity_main">VC-assistant</string>
+    <string name="package_name">com.vcassistant</string>
+    <string name="custom_url_scheme">com.vcassistant</string>
+    <string name="accessibility_service_description">允许 VC-assistant 的 AI 读取屏幕文字并点击、输入和滚动界面。开启后 AI 的每一步操作都会先请你确认；涉及转账、支付、密码的界面会自动停止操作并提醒你本人处理。</string>
+</resources>

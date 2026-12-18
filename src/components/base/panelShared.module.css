@@ -1,0 +1,81 @@
+/* 功能面板共享样式：多个面板的卡片外壳、头部、徽标与提示条规则原本逐文件复制。
+   约定：使用方必须先 import 本文件、再 import 自有 .module.css，
+   这样本地规则在同等优先级下覆盖共享规则（如 .footer p 的 margin）。 */
+
+.card {
+  display: flex;
+  box-sizing: border-box;
+  flex-direction: column;
+  gap: 14px;
+  width: 100%;
+  color: var(--text-primary);
+  font-family: var(--dsw-font-family);
+}
+
+.header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.header h2 {
+  margin: 0;
+  font-family: var(--dsw-font-family-heading);
+  font-size: 25px;
+  font-weight: 500;
+  line-height: 32px;
+}
+
+.header p,
+.footer p {
+  margin: 5px 0 0;
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.badge {
+  flex-shrink: 0;
+  padding: 5px 9px;
+  border: 1px solid color-mix(in srgb, var(--accent) 30%, var(--border-hairline));
+  border-radius: 999px;
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
+  font-size: 11px;
+}
+
+.notice {
+  padding: 2px 0 2px 12px;
+  border-left: 2px solid var(--border-hairline);
+  color: var(--text-secondary);
+  font-size: 11.5px;
+  line-height: 18px;
+}
+
+.empty,
+.status {
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.error {
+  padding: 2px 0 2px 12px;
+  border-left: 2px solid color-mix(in srgb, #ef4444 45%, var(--border-hairline));
+  color: #dc2626;
+  font-size: 12px;
+  line-height: 18px;
+}
+
+@media not all and (min-width: 600px) {
+  .header,
+  .footer {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .badge {
+    align-self: flex-start;
+  }
+}

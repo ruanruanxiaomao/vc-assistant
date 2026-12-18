@@ -1,0 +1,258 @@
+.form {
+  display: flex;
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  flex-direction: column;
+  gap: 20px;
+  padding: 4px 0 24px;
+}
+
+.section {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.section h3 {
+  margin: 0;
+  color: var(--dsw-alias-label-primary);
+  font-family: var(--dsw-font-family-heading);
+  font-size: 21px;
+  line-height: 28px;
+  font-weight: 500;
+}
+
+.section p {
+  margin: -6px 0 2px;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.groupTitle {
+  margin-top: 6px;
+  padding-top: 14px;
+  border-top: 1px solid var(--dsw-alias-border-l2);
+  color: var(--dsw-alias-label-secondary);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.profiles {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.profileCard {
+  display: flex;
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  flex-direction: column;
+  gap: 9px;
+  padding: 12px;
+  border: 1px solid var(--border-hairline);
+  border-radius: 16px;
+  background: var(--glass-surface);
+  box-shadow: 0 4px 14px rgba(61, 47, 35, 0.05);
+  transition:
+    border-color 0.18s ease,
+    box-shadow 0.18s ease;
+
+  &[data-active='true'] {
+    border-color: color-mix(in srgb, var(--accent) 42%, var(--border-hairline));
+    box-shadow: 0 0 0 3px var(--accent-soft);
+  }
+}
+
+.profileHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.profileName {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--text-primary);
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.profileBadge {
+  flex-shrink: 0;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 10px;
+  font-weight: 500;
+}
+
+.profileGrid {
+  display: grid;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr) minmax(120px, 160px);
+  gap: 8px;
+}
+
+.profileActions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.profileAction,
+.profileRemove,
+.addModel {
+  border-radius: 8px;
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.profileAction {
+  padding: 6px 10px;
+  border: 1px solid var(--accent);
+  background: var(--accent-soft);
+  color: var(--accent);
+
+  &:disabled {
+    opacity: 0.6;
+    cursor: default;
+  }
+}
+
+.profileRemove {
+  padding: 6px 10px;
+  border: 1px solid var(--border-hairline);
+  background: transparent;
+  color: var(--dsw-alias-state-error-primary);
+
+  &:disabled {
+    opacity: 0.4;
+    cursor: default;
+  }
+}
+
+.addModel {
+  align-self: flex-start;
+  padding: 7px 12px;
+  border: 1px dashed color-mix(in srgb, var(--accent) 45%, var(--border-hairline));
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.field {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.label {
+  color: var(--dsw-alias-label-secondary);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.field input,
+.field select,
+.field textarea {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  padding: 9px 12px;
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: 10px;
+  outline: none;
+  background: var(--dsw-specific-login-input);
+  color: var(--dsw-alias-label-primary);
+  font: inherit;
+  font-size: 14px;
+  line-height: 20px;
+}
+
+.field textarea {
+  resize: vertical;
+  min-height: 64px;
+}
+
+.field input:focus,
+.field select:focus,
+.field textarea:focus {
+  border-color: var(--dsw-alias-brand-primary);
+}
+
+.speedRow {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.speedRow input {
+  flex: 1;
+  min-width: 0;
+  height: 20px;
+  padding: 0;
+  accent-color: var(--accent);
+}
+
+.speedRow output {
+  width: 46px;
+  color: var(--dsw-alias-label-primary);
+  font-size: 13px;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.hint {
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 11px;
+  line-height: 16px;
+}
+
+.checkbox {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 12px;
+  line-height: 18px;
+  cursor: pointer;
+}
+
+.checkbox input {
+  width: 16px;
+  height: 16px;
+  margin: 1px 0 0;
+  accent-color: var(--accent);
+}
+
+@media not all and (min-width: 640px) {
+  .profileGrid {
+    grid-template-columns: 1fr;
+  }
+
+  .profileActions {
+    justify-content: stretch;
+  }
+
+  .profileActions > button {
+    flex: 1;
+    min-height: 40px;
+  }
+
+  .hint {
+    overflow-wrap: anywhere;
+  }
+}

@@ -1,0 +1,119 @@
+.panel {
+  margin: 0 0 12px;
+}
+
+.body {
+  max-height: 320px;
+  padding: 6px 14px 16px 40px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--dsw-alias-label-caption) 35%, transparent) transparent;
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 18px), transparent 100%);
+  -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 18px), transparent 100%);
+}
+
+.steps {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.step {
+  position: relative;
+  display: flex;
+  gap: 10px;
+  animation: research-step-in 0.26s cubic-bezier(0.22, 1, 0.36, 1) both;
+
+  &:not(:last-child)::before {
+    content: '';
+    position: absolute;
+    left: 4px;
+    top: 15px;
+    bottom: -10px;
+    width: 1px;
+    background: color-mix(in srgb, var(--dsw-alias-label-dimmed) 72%, transparent);
+  }
+}
+
+.dot {
+  position: relative;
+  flex-shrink: 0;
+  width: 9px;
+  height: 9px;
+  margin-top: 5px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--dsw-alias-label-tertiary) 38%, transparent);
+  transition:
+    background-color 0.25s,
+    box-shadow 0.25s;
+}
+
+.dotDone {
+  background: color-mix(in srgb, var(--accent) 72%, var(--dsw-alias-label-tertiary));
+}
+
+.dotRunning {
+  background: var(--accent);
+  box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 38%, transparent);
+  animation: research-ping 1.8s cubic-bezier(0, 0, 0.2, 1) infinite;
+}
+
+.stepError .dot {
+  background: var(--dsw-alias-state-error-primary);
+}
+
+.stepError .label {
+  color: var(--dsw-alias-state-error-primary);
+}
+
+.content {
+  flex: 1;
+  min-width: 0;
+}
+
+.label {
+  color: var(--text-primary);
+  font-size: calc(12.5px * var(--ui-font-scale));
+  line-height: 19px;
+  font-weight: 500;
+}
+
+.detail {
+  margin-top: 1px;
+  color: var(--text-muted);
+  font-size: calc(11.5px * var(--ui-font-scale));
+  line-height: 17px;
+  word-break: break-word;
+}
+
+@keyframes research-ping {
+  0% {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 34%, transparent);
+  }
+  70%,
+  100% {
+    box-shadow: 0 0 0 5px color-mix(in srgb, var(--accent) 0%, transparent);
+  }
+}
+
+@keyframes research-step-in {
+  from {
+    opacity: 0;
+    transform: translateY(3px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .step,
+  .dotRunning {
+    animation: none;
+  }
+}

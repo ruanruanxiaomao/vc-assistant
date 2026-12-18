@@ -1,0 +1,236 @@
+.container {
+  position: absolute;
+  inset: 0;
+  display: flex;
+}
+
+.welcome {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  width: 100%;
+  max-width: var(--message-list-max-width);
+  margin: auto;
+  padding: 72px 32px 48px;
+}
+
+.topbar {
+  position: absolute;
+  top: 0;
+  right: 18px;
+  left: 18px;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 60px;
+  padding-top: 12px;
+}
+
+.modelTopbar {
+  display: flex;
+  flex: 1;
+  justify-content: center;
+  min-width: 0;
+}
+
+.topbarActions {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 8px;
+}
+
+.topbarTitle {
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.hero {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  margin-bottom: 22px;
+}
+
+.mascotBubble {
+  margin-bottom: 10px;
+  padding: 4px 12px;
+  border: 1px solid color-mix(in srgb, var(--accent) 22%, transparent);
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent-action);
+  letter-spacing: 0.08em;
+  font-size: 10.5px;
+  font-weight: 500;
+}
+
+.mascotStage {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 6px 14px;
+  border: none;
+  border-radius: 22px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  transition:
+    background-color 0.2s ease,
+    transform 0.2s ease;
+
+  &:hover {
+    background: var(--glass-surface);
+  }
+
+  &:active {
+    transform: scale(0.97);
+  }
+}
+
+.mascotHint {
+  margin-top: 2px;
+  color: var(--text-muted);
+  font-size: 10.5px;
+  opacity: 0.8;
+}
+
+.logo {
+  display: grid;
+  width: 88px;
+  height: 74px;
+  place-items: center;
+  margin-bottom: 14px;
+  border: none;
+  border-radius: 20px;
+  background: transparent;
+  filter: drop-shadow(0 12px 18px rgba(111, 55, 28, 0.16));
+
+  svg {
+    width: 72px;
+    height: 60px;
+  }
+}
+
+.greeting {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: var(--dsw-font-family-heading);
+  font-size: calc(36px * var(--ui-font-scale));
+  line-height: 1.24;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  text-align: center;
+  color: var(--text-primary);
+}
+
+.heroText {
+  max-width: 520px;
+  margin: 10px 0 0;
+  color: var(--text-secondary);
+  font-family: var(--dsw-font-family);
+  font-size: calc(13.5px * var(--ui-font-scale));
+  line-height: 1.9;
+  text-align: center;
+}
+
+.composer {
+  flex-shrink: 0;
+  width: 100%;
+  max-width: 720px;
+}
+
+.caveat {
+  margin-top: 14px;
+  color: var(--text-muted);
+  font-size: 11px;
+  line-height: 16px;
+  text-align: center;
+  user-select: none;
+}
+
+@media (max-width: 439px) {
+  .greeting {
+    font-size: calc(27px * var(--ui-font-scale));
+    line-height: 1.3;
+    font-weight: 600;
+  }
+}
+
+@media (max-width: 360px) {
+  .greeting {
+    font-size: calc(22px * var(--ui-font-scale));
+    line-height: 1.25;
+  }
+}
+
+@media not all and (min-width: 1024px) {
+  .container {
+    flex-direction: column;
+  }
+
+  .welcome {
+    flex: 1;
+    min-height: 0;
+    justify-content: flex-start;
+    max-width: none;
+    margin: 0;
+    padding: clamp(84px, 12vh, 132px) 16px calc(24px + env(safe-area-inset-bottom));
+    overflow-y: auto;
+    overscroll-behavior-y: contain;
+    -webkit-overflow-scrolling: touch;
+  }
+
+  .hero {
+    flex-shrink: 0;
+    margin-bottom: 22px;
+  }
+
+  .logo {
+    width: 84px;
+    height: 70px;
+    margin-bottom: 14px;
+    border: none;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+
+    svg {
+      width: 68px;
+      height: 57px;
+    }
+  }
+
+  .greeting {
+    font-family: var(--dsw-font-family-heading);
+    font-size: calc(31px * var(--ui-font-scale));
+    line-height: 1.28;
+    font-weight: 600;
+  }
+
+  .heroText {
+    display: block;
+    max-width: 300px;
+    margin-top: 8px;
+  }
+
+  .composer {
+    max-width: none;
+  }
+
+  .caveat {
+    flex-shrink: 0;
+    width: 100%;
+    padding: 6px 0;
+    font-size: 11px;
+    line-height: 16px;
+    text-align: center;
+    color: var(--text-tertiary, var(--text-muted));
+    user-select: none;
+  }
+}

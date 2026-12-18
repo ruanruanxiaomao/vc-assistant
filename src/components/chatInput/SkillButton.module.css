@@ -1,0 +1,31 @@
+.search {
+  box-sizing: border-box;
+  width: 100%;
+  margin-bottom: 12px;
+  padding: 9px 11px;
+  border: 1px solid var(--border-hairline);
+  border-radius: 10px;
+  outline: none;
+  background: var(--bg-app);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 13px;
+
+  &:focus {
+    border-color: var(--accent);
+  }
+}
+
+.error {
+  padding: 24px 12px;
+  color: var(--dsw-alias-state-error-primary);
+  font-size: 12px;
+  text-align: center;
+}
+
+.auto {
+  flex-shrink: 0;
+  color: var(--text-muted);
+  font-size: 12px;
+  white-space: nowrap;
+}

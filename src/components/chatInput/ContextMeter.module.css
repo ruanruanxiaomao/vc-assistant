@@ -1,0 +1,74 @@
+.anchor {
+  display: inline-flex;
+  max-width: 100%;
+  min-width: 0;
+}
+
+.meter {
+  display: inline-flex;
+  max-width: 100%;
+  align-items: center;
+  gap: 5px;
+  align-self: flex-end;
+  padding: 1px 0;
+  border: none;
+  background: none;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: 10.5px;
+  line-height: 16px;
+  white-space: nowrap;
+  cursor: pointer;
+
+  &:hover {
+    color: var(--text-secondary);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+    border-radius: 4px;
+  }
+}
+
+.ring {
+  width: 12px;
+  height: 12px;
+  flex-shrink: 0;
+  transform: rotate(-90deg);
+}
+
+.ringTrack {
+  fill: none;
+  stroke: color-mix(in srgb, var(--border-hairline) 80%, transparent);
+  stroke-width: 2;
+}
+
+.ringFill {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 2;
+  stroke-linecap: round;
+  transition: stroke-dasharray 0.3s ease;
+}
+
+.ringFillWarning {
+  stroke: #d97706;
+}
+
+.ringFillDanger {
+  stroke: #dc2626;
+}
+
+.label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-variant-numeric: tabular-nums;
+}
+
+@media not all and (min-width: 600px) {
+  .meter {
+    max-width: 100%;
+    font-size: 10px;
+  }
+}

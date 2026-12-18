@@ -1,0 +1,75 @@
+.companion {
+  display: flex;
+  width: 100%;
+  align-items: flex-end;
+  gap: 10px;
+}
+
+/* 停止按钮放在吉祥物上方，占用它左侧的空白列，不再挤输入框里的功能按钮 */
+.side {
+  display: flex;
+  flex: 0 0 auto;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+
+.stopButton {
+  display: flex;
+  width: 38px;
+  height: 38px;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: var(--dsw-alias-button-primary-fill);
+  color: var(--dsw-alias-label-primary-foreground);
+  cursor: pointer;
+  box-shadow:
+    0 8px 22px color-mix(in srgb, var(--accent) 32%, transparent),
+    inset 0 1px 0 color-mix(in srgb, #ffffff 28%, transparent);
+  transition:
+    background 0.2s ease,
+    box-shadow 0.2s ease,
+    transform 0.15s cubic-bezier(0.22, 1, 0.36, 1);
+
+  &:hover {
+    background: var(--dsw-alias-button-primary-hover);
+  }
+
+  &:active {
+    transform: scale(0.9);
+  }
+}
+
+.composer {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  flex-direction: column;
+  gap: 1px;
+}
+
+@media not all and (min-width: 1024px) {
+  .companion {
+    align-items: flex-end;
+    gap: 8px;
+  }
+
+  .stopButton {
+    width: 46px;
+    height: 46px;
+  }
+}
+
+@media (max-width: 400px) {
+  .companion {
+    gap: 6px;
+  }
+
+  .stopButton {
+    width: 38px;
+    height: 38px;
+  }
+}

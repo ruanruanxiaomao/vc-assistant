@@ -1,0 +1,26 @@
+node_modules/
+dist/
+build/
+.pnpm-store/
+.cache/
+*.log
+.DS_Store
+.env
+.env.*
+!.env.example
+tmp/
+
+# Android / Capacitor
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+android/.idea/
+*.iml
+artifacts/
+
+# Large local speech/OCR model weights (kept on disk, not committed)
+android/app/src/main/assets/piper/
+android/app/src/main/assets/sensevoice/
+android/app/src/main/assets/streaming/
+android/app/src/main/assets/tessdata/

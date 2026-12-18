@@ -1,0 +1,126 @@
+.dialog {
+  width: min(500px, calc(100vw - 32px));
+  max-height: min(720px, calc(100dvh - 40px));
+}
+
+.explanation {
+  margin-bottom: 12px;
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 19px;
+}
+
+.error {
+  margin-bottom: 12px;
+  padding: 10px 12px;
+  border: 1px solid color-mix(in srgb, var(--dsw-alias-state-error-primary) 35%, var(--border-hairline));
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--dsw-alias-state-error-primary) 8%, var(--bg-surface));
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.section {
+  margin-top: 14px;
+
+  h3 {
+    margin: 0 0 8px;
+    color: var(--text-primary);
+    font-size: 13px;
+    font-weight: 600;
+  }
+}
+
+.welcomeAction {
+  display: flex;
+  justify-content: flex-start;
+}
+
+.formRow {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+
+  input {
+    flex: 1;
+    min-width: 0;
+    box-sizing: border-box;
+    padding: 8px 10px;
+    border: 1px solid var(--border-hairline);
+    border-radius: 10px;
+    outline: none;
+    background: var(--bg-app);
+    color: var(--text-primary);
+    font: inherit;
+    font-size: 12px;
+
+    &:focus {
+      border-color: var(--accent);
+    }
+  }
+}
+
+.list {
+  display: flex;
+  max-height: min(36vh, 300px);
+  flex-direction: column;
+  gap: 6px;
+  overflow-y: auto;
+}
+
+.projectRow {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid var(--border-hairline);
+  border-radius: 12px;
+  background: var(--glass-surface);
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+
+  &:hover:not(:disabled) {
+    border-color: color-mix(in srgb, var(--accent) 35%, var(--border-hairline));
+    background: color-mix(in srgb, var(--accent) 6%, var(--glass-surface));
+  }
+
+  &:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+  }
+}
+
+.projectName {
+  color: var(--text-primary);
+  font-size: 13px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.projectMeta {
+  color: var(--text-muted);
+  font-size: 11px;
+}
+
+.empty {
+  padding: 16px 12px;
+  color: var(--text-muted);
+  font-size: 12px;
+  text-align: center;
+}
+
+@media not all and (min-width: 600px) {
+  .dialog {
+    width: calc(100vw - 24px);
+    max-height: calc(100dvh - 24px);
+  }
+
+  .formRow {
+    flex-direction: column;
+    align-items: stretch;
+  }
+}

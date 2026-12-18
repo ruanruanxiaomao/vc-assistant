@@ -1,0 +1,126 @@
+.status {
+  position: relative;
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 7px;
+  min-height: 38px;
+  padding: 3px 10px 3px 5px;
+  border: 1px solid var(--glass-border);
+  border-radius: 999px;
+  background: var(--glass-surface-strong);
+  backdrop-filter: blur(var(--glass-blur)) saturate(1.15);
+  box-shadow:
+    inset 0 1px 0 var(--glass-highlight),
+    0 8px 22px rgba(61, 47, 35, 0.09);
+  color: var(--text-secondary);
+  font-size: 11px;
+  white-space: nowrap;
+  transition:
+    border-color 0.2s ease,
+    background-color 0.2s ease,
+    color 0.2s ease;
+
+  &.active {
+    border-color: color-mix(in srgb, var(--accent) 40%, var(--border-hairline));
+    background: var(--accent-soft);
+    color: var(--accent);
+  }
+
+  &.compact {
+    width: 38px;
+    min-height: 38px;
+    justify-content: center;
+    padding: 0;
+    border-radius: 50%;
+  }
+}
+
+.icon {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  width: 34px;
+  height: 34px;
+  flex-shrink: 0;
+  place-items: center;
+
+  svg {
+    width: 34px;
+    height: 30px;
+    overflow: visible;
+  }
+}
+
+.active::after {
+  position: absolute;
+  z-index: 0;
+  inset: -3px;
+  border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
+  border-radius: inherit;
+  content: '';
+  animation: clawd-status-pulse 1.5s ease-out infinite;
+}
+
+.label {
+  min-width: 30px;
+  text-align: center;
+}
+
+@keyframes clawd-status-pulse {
+  0% {
+    opacity: 0.65;
+    transform: scale(0.96);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.16);
+  }
+}
+
+@media not all and (min-width: 1024px) {
+  .status {
+    width: 46px;
+    min-height: 46px;
+    justify-content: center;
+    padding: 0;
+    border-radius: 50%;
+  }
+
+  .icon {
+    width: 40px;
+    height: 40px;
+
+    svg {
+      width: 40px;
+      height: 35px;
+    }
+  }
+
+  .label {
+    display: none;
+  }
+}
+
+@media (max-width: 400px) {
+  .status {
+    width: 38px;
+    min-height: 38px;
+  }
+
+  .icon {
+    width: 32px;
+    height: 32px;
+
+    svg {
+      width: 30px;
+      height: 26px;
+    }
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .active::after {
+    animation: none;
+  }
+}

@@ -1,0 +1,217 @@
+package com.vcassistant;
+
+import com.getcapacitor.JSObject;
+import com.getcapacitor.Plugin;
+import com.getcapacitor.PluginCall;
+import com.getcapacitor.PluginMethod;
+import com.getcapacitor.annotation.CapacitorPlugin;
+
+import org.json.JSONObject;
+
+import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.nio.charset.StandardCharsets;
+import java.util.Iterator;
+import java.util.Map;
+
+/**
+ * JS 侧入口：把界面里保存的文本模型配置推给本机连接器，并启动前台服务。
+ * 过滤条件与端口见 {@link LocalAiServer}。
+ */
+@CapacitorPlugin(name = "LocalAiServer")
+public class LocalAiServerPlugin extends Plugin {
+
+    private JSObject status() {
+        LocalAiServer.attachContext(getContext());
+        JSObject result = new JSObject();
+        LocalAiServer server = LocalAiServerService.ensureServer();
+        result.put("running", LocalAiServerService.isRunning());
+        result.put("configured", server != null && server.isConfigured());
+        result.put("model", server == null ? "" : server.getModel());
+        result.put("port", LocalAiServer.PORT);
+        return result;
+    }
+
+    @PluginMethod
+    public void configure(PluginCall call) {
+        String baseUrl = call.getString("baseUrl", "");
+        String apiKey = call.getString("apiKey", "");
+        String model = call.getString("model", "");
+        LocalAiServer server = LocalAiServerService.ensureServer();
+        if (server == null) {
+            call.reject("本地连接器启动失败");
+            return;
+        }
+        server.configure(baseUrl, apiKey, model);
+        call.resolve(status());
+    }
+
+    @PluginMethod
+    public void start(PluginCall call) {
+        LocalAiServerService.start(getContext());
+        call.resolve(status());
+    }
+
+    @PluginMethod
+    public void stop(PluginCall call) {
+        LocalAiServerService.stop(getContext());
+        call.resolve();
+    }
+
+    @PluginMethod
+    public void status(PluginCall call) {
+        call.resolve(status());
+    }
+
+    /**
+     * 原生 HTTP POST（供 MCP 客户端用）：WebView 的 https 页面直连 http 回环端点会被混合内容拦截，
+     * 故由原生侧发请求；回环与 https 均可达。响应体上限 2MB，超出截断。
+     */
+    @PluginMethod
+    public void httpPost(PluginCall call) {
+        String url = call.getString("url", "");
+        String body = call.getString("body", "");
+        JSONObject headers = call.getObject("headers");
+        new Thread(() -> {
+            HttpURLConnection connection = null;
+            try {
+                connection = (HttpURLConnection) new URL(url).openConnection();
+                connection.setRequestMethod("POST");
+                connection.setDoOutput(true);
+                connection.setConnectTimeout(15_000);
+                connection.setReadTimeout(60_000);
+                connection.setInstanceFollowRedirects(false);
+                if (headers != null) {
+                    Iterator<String> keys = headers.keys();
+                    while (keys.hasNext()) {
+                        String key = keys.next();
+                        connection.setRequestProperty(key, headers.optString(key, ""));
+                    }
+                }
+                try (OutputStream output = connection.getOutputStream()) {
+                    output.write(body.getBytes(StandardCharsets.UTF_8));
+                }
+                int status = connection.getResponseCode();
+                String responseBody = LocalAiServer.readAll(
+                        status >= 200 && status < 300
+                                ? connection.getInputStream()
+                                : connection.getErrorStream());
+                if (responseBody.length() > 2_000_000) {
+                    responseBody = responseBody.substring(0, 2_000_000);
+                }
+                JSObject result = new JSObject();
+                result.put("status", status);
+                result.put("body", responseBody);
+                JSObject responseHeaders = new JSObject();
+                for (Map.Entry<String, java.util.List<String>> entry
+                        : connection.getHeaderFields().entrySet()) {
+                    if (entry.getKey() != null && entry.getValue() != null && !entry.getValue().isEmpty()) {
+                        responseHeaders.put(entry.getKey(), entry.getValue().get(0));
+                    }
+                }
+                result.put("headers", responseHeaders);
+                call.resolve(result);
+            } catch (Exception error) {
+                call.reject("HTTP 请求失败: " + error.getMessage());
+            } finally {
+                if (connection != null) {
+                    connection.disconnect();
+                }
+            }
+        }, "mcp-http").start();
+    }
+
+    /**
+     * 把工作区文件（如 PDF/EPUB/HTML）以一次性下载链接投递到 KY 收件箱：
+     * KY 拉取收件箱条目后按 content 里的 URL 下载并打开。二进制不经过收件箱条目本身。
+     */
+    @PluginMethod
+    public void pushFileToKyInbox(PluginCall call) {
+        try {
+            String path = call.getString("path", "");
+            java.io.File file = WorkspaceFileStore.resolve(getContext(), path);
+            if (!file.isFile()) {
+                call.reject("目标不是文件: " + path);
+                return;
+            }
+            String token = LocalAiServer.registerSharedFile(file);
+            String url = "http://127.0.0.1:" + LocalAiServer.PORT + "/ky/files/" + token;
+            String name = file.getName();
+            String ext = "";
+            int dot = name.lastIndexOf('.');
+            if (dot >= 0 && dot < name.length() - 1) {
+                ext = name.substring(dot + 1).toLowerCase(java.util.Locale.ROOT);
+            }
+            org.json.JSONObject item = new org.json.JSONObject()
+                    .put("type", "file")
+                    .put("title", name)
+                    .put("content", url)
+                    .put("ext", ext)
+                    .put("size", file.length())
+                    .put("src", "vc-assistant");
+            int count = LocalAiServer.addInboxItem(item);
+            JSObject result = new JSObject();
+            result.put("ok", true);
+            result.put("count", count);
+            result.put("name", name);
+            result.put("url", url);
+            call.resolve(result);
+        } catch (Exception error) {
+            call.reject("投递文件失败: " + error.getMessage());
+        }
+    }
+
+    /**
+     * 注册一个只读工作区 HTML 预览文件；JS 侧负责路径权限校验，原生只返回随机会话 URL。
+     * 预览服务只提供该文件的当前内容，不能按路径读取其他工作区文件。
+     */
+    @PluginMethod
+    public void registerPreview(PluginCall call) {
+        try {
+            String path = call.getString("path", "");
+            java.io.File file = WorkspaceFileStore.resolve(getContext(), path);
+            if (!file.isFile()) {
+                call.reject("目标不是文件");
+                return;
+            }
+            LocalAiServerService.ensureServer();
+            String token = WorkspacePreviewServer.registerFile(file);
+            JSObject result = new JSObject();
+            result.put("url", "http://127.0.0.1:" + WorkspacePreviewServer.PORT + "/preview/" + token);
+            call.resolve(result);
+        } catch (Exception error) {
+            call.reject("无法注册预览: " + error.getMessage());
+        }
+    }
+
+    /** 取走 MCP 通道（/mcp 的 ky_import_bundle 工具）排队的导入包并清空队列。 */
+    @PluginMethod
+    public void consumeMcpImports(PluginCall call) {
+        JSObject result = new JSObject();
+        result.put("payloads", LocalAiServer.drainPendingImports());
+        call.resolve(result);
+    }
+
+    /**
+     * 把一条生成结果投递到 KY 收件箱（KY 侧再决定导入文章 / 作文 / 题库 / 笔记）。
+     * 走进程内调用，避免 WebView 从 https 页面请求回环明文地址被拦截。
+     */
+    @PluginMethod
+    public void inbox(PluginCall call) {
+        try {
+            org.json.JSONObject item = new org.json.JSONObject();
+            item.put("type", call.getString("type", "note"));
+            item.put("title", call.getString("title", ""));
+            item.put("content", call.getString("content", ""));
+            item.put("src", "vc-assistant");
+            int count = LocalAiServer.addInboxItem(item);
+            JSObject result = new JSObject();
+            result.put("ok", true);
+            result.put("count", count);
+            call.resolve(result);
+        } catch (Exception error) {
+            call.reject("投递失败: " + error.getMessage());
+        }
+    }
+}

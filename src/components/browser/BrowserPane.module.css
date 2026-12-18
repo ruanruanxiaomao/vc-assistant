@@ -1,0 +1,286 @@
+.panel {
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  box-sizing: border-box;
+  width: min(540px, 46vw);
+  height: 100%;
+  border-left: 1px solid var(--dsw-alias-border-l2);
+  color: var(--dsw-alias-label-primary);
+  background: var(--dsw-alias-bg-base);
+}
+
+/* AI 正在操作页面时整栏边缘泛光（外发光在原生浮层之外，浮层盖不到）。 */
+.panel.aiActive {
+  animation: ai-glow 1.8s ease-in-out infinite;
+}
+
+@keyframes ai-glow {
+  0%,
+  100% {
+    box-shadow:
+      0 0 0 2px rgba(255, 159, 26, 0.85),
+      0 0 18px rgba(255, 159, 26, 0.45);
+  }
+  50% {
+    box-shadow:
+      0 0 0 2px rgba(255, 159, 26, 1),
+      0 0 34px rgba(255, 159, 26, 0.7);
+  }
+}
+
+.aiPill {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  gap: 6px;
+  max-width: 42%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: rgba(255, 159, 26, 0.16);
+  color: var(--dsw-alias-label-primary);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.aiDot {
+  width: 7px;
+  height: 7px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: #ff9f1a;
+  animation: ai-dot-pulse 1s ease-in-out infinite;
+}
+
+@keyframes ai-dot-pulse {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.45;
+    transform: scale(0.72);
+  }
+}
+
+/* 收起后的窄轨：贴在右边缘，点它展开回完整右栏（页面从未卸载）。 */
+.rail {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  box-sizing: border-box;
+  width: 38px;
+  height: 100%;
+  padding: 12px 0;
+  gap: 10px;
+  border: 0;
+  border-left: 1px solid var(--dsw-alias-border-l2);
+  background: var(--dsw-alias-bg-base);
+  color: var(--dsw-alias-label-secondary);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.rail:hover {
+  color: var(--dsw-alias-label-primary);
+  background: var(--dsw-alias-bg-elevated, rgba(0, 0, 0, 0.04));
+}
+
+.railText {
+  writing-mode: vertical-rl;
+  letter-spacing: 0.12em;
+  white-space: nowrap;
+}
+
+.header {
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+  box-sizing: border-box;
+  min-height: 52px;
+  padding: 6px 10px 6px 16px;
+  gap: 8px;
+}
+
+.headingIcon {
+  display: inline-flex;
+  flex-shrink: 0;
+  color: var(--dsw-alias-brand-text);
+}
+
+.title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 14px;
+  line-height: 22px;
+  font-weight: 600;
+}
+
+/* AI 需要登录时出现的横幅：用户在页内登录，这里只决定记不记住并放行 AI 继续。 */
+.loginBanner {
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  gap: 8px;
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--dsw-alias-border-l2);
+  background: rgba(255, 159, 26, 0.12);
+  color: var(--dsw-alias-label-primary);
+}
+
+.loginText {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  font-size: 13px;
+  line-height: 19px;
+}
+
+.loginText span {
+  color: var(--dsw-alias-label-secondary);
+}
+
+.loginRemember {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.loginActions {
+  display: flex;
+  gap: 8px;
+}
+
+.toolbar {
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+  gap: 4px;
+  padding: 4px 10px 8px;
+  border-bottom: 1px solid var(--dsw-alias-border-l2);
+}
+
+.address {
+  flex: 1;
+  min-width: 0;
+  box-sizing: border-box;
+  height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--dsw-alias-border-l2);
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 13px;
+}
+
+.address:focus {
+  outline: 2px solid var(--dsw-alias-brand-text);
+  outline-offset: 0;
+}
+
+.loading {
+  flex-shrink: 0;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 12px;
+}
+
+.message {
+  flex-shrink: 0;
+  padding: 8px 16px;
+  background: var(--dsw-alias-warning-bg, rgba(214, 154, 35, 0.14));
+  color: var(--dsw-alias-label-primary);
+  font-size: 13px;
+  line-height: 20px;
+  overflow-wrap: anywhere;
+}
+
+/* 占位区：原生 WebView 浮层只覆盖这一块，所以它必须有确定尺寸且无内边距。 */
+.viewport {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  background: var(--dsw-alias-bg-elevated, #fff);
+}
+
+.fallback {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  text-align: center;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 14px;
+  line-height: 22px;
+}
+
+.footer {
+  flex-shrink: 0;
+  padding: 6px 16px calc(6px + env(safe-area-inset-bottom));
+  border-top: 1px solid var(--dsw-alias-border-l2);
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .panel.aiActive {
+    animation: none;
+    box-shadow:
+      0 0 0 2px rgba(255, 159, 26, 0.9),
+      0 0 20px rgba(255, 159, 26, 0.5);
+  }
+
+  .aiDot {
+    animation: none;
+  }
+}
+
+@media not all and (min-width: 1024px) {
+  .rail {
+    position: absolute;
+    top: 45%;
+    right: 0;
+    z-index: 690;
+    width: auto;
+    height: auto;
+    flex-direction: row;
+    padding: 10px 6px 10px 10px;
+    border: 1px solid var(--dsw-alias-border-l2);
+    border-right: 0;
+    border-radius: 12px 0 0 12px;
+    box-shadow: -6px 0 18px rgba(31, 30, 29, 0.12);
+  }
+
+  .railText {
+    writing-mode: vertical-rl;
+  }
+
+  .panel {
+    position: absolute;
+    inset: 0;
+    z-index: 690;
+    width: 100%;
+    height: 100%;
+    border-left: 0;
+  }
+
+  .header {
+    padding-top: calc(6px + env(safe-area-inset-top));
+  }
+}

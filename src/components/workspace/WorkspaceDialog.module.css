@@ -1,0 +1,1767 @@
+.workspace,
+.newFileModal {
+  --workspace-success: #34785a;
+  --workspace-success-soft: rgba(52, 120, 90, 0.1);
+  --workspace-warning: #a56518;
+  --workspace-warning-soft: rgba(245, 158, 11, 0.11);
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  height: 100%;
+  min-height: 0;
+  color: var(--text-primary);
+}
+
+body[data-ds-dark-theme] .workspace,
+body[data-ds-dark-theme] .newFileModal {
+  --workspace-success: #86c9a6;
+  --workspace-success-soft: rgba(134, 201, 166, 0.12);
+  --workspace-warning: #e5b76f;
+  --workspace-warning-soft: rgba(229, 183, 111, 0.12);
+}
+
+.dialogMain {
+  overflow: hidden;
+}
+
+.tabs {
+  display: flex;
+  flex-shrink: 0;
+  gap: 4px;
+  width: min(100%, 560px);
+  margin: 2px auto 18px;
+  padding: 4px;
+  border: 1px solid var(--glass-border);
+  border-radius: 15px;
+  background: var(--glass-surface-strong);
+  backdrop-filter: blur(12px) saturate(1.1);
+}
+
+.tab {
+  display: inline-flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-width: 0;
+  min-height: 36px;
+  padding: 7px 12px;
+  border: 1px solid transparent;
+  border-radius: 11px;
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 500;
+  line-height: 18px;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    color var(--ds-transition-duration) var(--ds-ease-in-out),
+    background-color var(--ds-transition-duration) var(--ds-ease-in-out),
+    box-shadow var(--ds-transition-duration) var(--ds-ease-in-out);
+}
+
+.tab:hover {
+  color: var(--text-primary);
+  background: var(--glass-surface);
+}
+
+.tab.active {
+  border-color: var(--glass-border);
+  background: var(--glass-surface-strong);
+  color: var(--text-primary);
+  box-shadow:
+    inset 0 1px 0 var(--glass-highlight),
+    0 6px 18px rgba(61, 47, 35, 0.1);
+}
+
+.tab.active svg {
+  color: var(--accent);
+}
+
+.tabCount {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--bg-elevated);
+  color: var(--text-muted);
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.tab.active .tabCount {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.knowledgeView {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 4px;
+  width: fit-content;
+  padding: 3px;
+  border: 1px solid var(--border-hairline);
+  border-radius: 12px;
+  background: var(--glass-surface);
+}
+
+.knowledgeViewTab {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 32px;
+  padding: 5px 12px;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 18px;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    color var(--ds-transition-duration) var(--ds-ease-in-out),
+    background-color var(--ds-transition-duration) var(--ds-ease-in-out),
+    border-color var(--ds-transition-duration) var(--ds-ease-in-out);
+}
+
+.knowledgeViewTab:hover {
+  color: var(--text-primary);
+  background: var(--glass-surface-strong);
+}
+
+.knowledgeViewTabActive {
+  border-color: var(--border-hairline);
+  background: var(--bg-elevated);
+  color: var(--text-primary);
+  box-shadow: inset 0 1px 0 var(--glass-highlight);
+}
+
+.panel {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 16px;
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 960px;
+  min-height: 0;
+  margin: 0 auto;
+  padding: 2px 4px 28px;
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+  scrollbar-width: none;
+}
+
+.panel::-webkit-scrollbar {
+  display: none;
+}
+
+.sectionHeader {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.sectionHeading {
+  min-width: 0;
+}
+
+.sectionHeading h2 {
+  margin: 0;
+  font-family: var(--dsw-font-family-heading);
+  font-size: 25px;
+  font-weight: 500;
+  line-height: 1.2;
+  letter-spacing: -0.015em;
+}
+
+.sectionHeading p {
+  margin: 5px 0 0;
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.sectionHeading .location {
+  max-width: min(560px, 60vw);
+  overflow: hidden;
+  color: var(--text-muted);
+  font-family: var(--ds-font-family-code);
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.primaryButton.primaryButton {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-width: 0;
+  min-height: 38px;
+  height: 38px;
+  padding: 0 14px;
+  border-radius: 12px;
+  font-size: 12.5px;
+  line-height: 18px;
+  white-space: nowrap;
+  box-shadow: 0 2px 5px rgba(61, 47, 35, 0.09);
+}
+
+.primaryButton svg,
+.secondaryButton svg,
+.dangerGhostButton svg,
+.taskToggle svg {
+  flex-shrink: 0;
+}
+
+.secondaryButton,
+.dangerGhostButton,
+.iconButton,
+.taskToggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  box-sizing: border-box;
+  min-height: 34px;
+  padding: 7px 11px;
+  border: 1px solid var(--border-hairline);
+  border-radius: 10px;
+  background: var(--glass-surface);
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 18px;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    color var(--ds-transition-duration) var(--ds-ease-in-out),
+    border-color var(--ds-transition-duration) var(--ds-ease-in-out),
+    background-color var(--ds-transition-duration) var(--ds-ease-in-out);
+}
+
+.secondaryButton:hover:not(:disabled) {
+  border-color: var(--dsw-alias-border-l3);
+  background: var(--bg-elevated);
+  color: var(--text-primary);
+}
+
+.iconButton {
+  flex-shrink: 0;
+  width: 34px;
+  min-width: 34px;
+  height: 34px;
+  padding: 0;
+  background: transparent;
+}
+
+.iconButton:hover:not(:disabled) {
+  background: var(--bg-elevated);
+  color: var(--text-primary);
+}
+
+.dangerGhostButton {
+  border-color: transparent;
+  background: transparent;
+  color: var(--dsw-alias-state-error-primary);
+}
+
+.dangerGhostButton:hover:not(:disabled),
+.dangerIcon:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--dsw-alias-state-error-primary) 25%, transparent);
+  background: var(--dsw-alias-interactive-bg-hover-danger);
+  color: var(--dsw-alias-state-error-primary);
+}
+
+.dangerIcon {
+  color: var(--dsw-alias-state-error-primary);
+}
+
+.secondaryButton:disabled,
+.iconButton:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.infoCard {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 12px 14px;
+  border: 1px solid var(--border-hairline);
+  border-radius: 16px;
+  background: var(--bg-elevated);
+  color: var(--text-secondary);
+}
+
+.infoCard > svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+  color: var(--accent);
+}
+
+.infoCard p {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.75;
+}
+
+.infoCard strong {
+  margin-inline: 3px;
+  color: var(--accent);
+  font-family: var(--ds-font-family-code);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.toolbar {
+  display: flex;
+  flex-shrink: 0;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px;
+  border: 1px solid var(--border-hairline);
+  border-radius: 14px;
+  background: var(--glass-surface);
+}
+
+.toolbarNavigation,
+.toolbarActions,
+.fileActions,
+.previewActions,
+.taskActions {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.toolbarNavigation {
+  min-width: 0;
+  flex: 1;
+  flex-wrap: wrap;
+}
+
+.toolbarActions {
+  flex-shrink: 0;
+}
+
+.currentPath {
+  min-width: 120px;
+  flex: 1;
+  padding: 0 4px;
+}
+
+.currentPath code {
+  display: block;
+  overflow: hidden;
+  color: var(--text-muted);
+  font-family: var(--ds-font-family-code);
+  font-size: 11px;
+  line-height: 18px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fileGroups,
+.taskGroups {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.fileGroup,
+.taskCard,
+.preview,
+.permissionCard,
+.skillsControlCard,
+.skillImportCard,
+.skillCard,
+.taskForm {
+  border: 1px solid var(--border-hairline);
+  border-radius: 18px;
+  background: var(--glass-surface);
+  box-shadow: 0 1px 2px rgba(61, 47, 35, 0.035);
+}
+
+.groupHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--border-hairline);
+}
+
+.groupName {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 8px;
+}
+
+.groupName > svg {
+  flex-shrink: 0;
+  color: var(--accent);
+}
+
+.groupName h3 {
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  font-family: var(--dsw-font-family);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 20px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.countBadge,
+.encodingBadge,
+.categoryBadge {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  border-radius: 7px;
+  background: var(--bg-elevated);
+  color: var(--text-muted);
+  font-size: 10.5px;
+  font-weight: 500;
+  line-height: 18px;
+  white-space: nowrap;
+}
+
+.countBadge {
+  padding: 1px 8px;
+}
+
+.fileList {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 6px;
+}
+
+.fileRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 3px 5px 3px 3px;
+  border: 1px solid transparent;
+  border-radius: 13px;
+  transition:
+    border-color var(--ds-transition-duration) var(--ds-ease-in-out),
+    background-color var(--ds-transition-duration) var(--ds-ease-in-out);
+}
+
+.fileRow:hover {
+  background: var(--bg-elevated);
+}
+
+.fileRow.selected {
+  border-color: color-mix(in srgb, var(--accent) 32%, transparent);
+  background: var(--accent-soft);
+}
+
+.fileMain {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-width: 0;
+  min-height: 48px;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--text-primary);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.fileMain:focus-visible {
+  outline-offset: -2px;
+}
+
+.fileIdentity {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 10px;
+}
+
+.fileIcon {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  background: var(--bg-elevated);
+  color: var(--text-secondary);
+}
+
+.fileRow.selected .fileIcon {
+  background: color-mix(in srgb, var(--accent) 15%, var(--bg-surface));
+  color: var(--accent);
+}
+
+.fileDetails {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.fileName {
+  overflow: hidden;
+  font-family: var(--ds-font-family-code);
+  font-size: 12.5px;
+  font-weight: 500;
+  line-height: 18px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.fileDetails small {
+  color: var(--text-muted);
+  font-size: 10.5px;
+  line-height: 15px;
+}
+
+.fileTrailingIcon {
+  flex-shrink: 0;
+  color: var(--text-muted);
+}
+
+.fileRow.selected .fileTrailingIcon,
+.fileRow.selected .fileName {
+  color: var(--accent);
+}
+
+.fileActions {
+  flex-shrink: 0;
+}
+
+.fileActions .secondaryButton,
+.previewActions .secondaryButton {
+  min-height: 32px;
+  padding: 6px 9px;
+  font-size: 11.5px;
+}
+
+.fileActions .iconButton,
+.previewActions .iconButton {
+  width: 32px;
+  min-width: 32px;
+  height: 32px;
+  min-height: 32px;
+}
+
+.preview {
+  overflow: hidden;
+}
+
+.previewTitle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--border-hairline);
+}
+
+.previewFile {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 8px;
+}
+
+.previewFile > svg {
+  flex-shrink: 0;
+  color: var(--accent);
+}
+
+.previewFile > span {
+  overflow: hidden;
+  font-family: var(--ds-font-family-code);
+  font-size: 11.5px;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.previewActions {
+  flex-shrink: 0;
+}
+
+.encodingBadge {
+  padding: 1px 7px;
+  font-family: var(--ds-font-family-code);
+  letter-spacing: 0.02em;
+}
+
+.preview pre {
+  max-height: 280px;
+  margin: 0;
+  padding: 14px;
+  overflow: auto;
+  background: var(--bg-app);
+  color: var(--text-secondary);
+  font-family: var(--ds-font-family-code);
+  font-size: 12px;
+  line-height: 1.75;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.errorCard,
+.loadingCard,
+.emptyCard {
+  border: 1px solid var(--border-hairline);
+  border-radius: 18px;
+  background: var(--glass-surface);
+}
+
+.errorCard {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px;
+  border-color: color-mix(in srgb, var(--dsw-alias-state-error-primary) 28%, transparent);
+  color: var(--dsw-alias-state-error-primary);
+}
+
+.errorCard > div {
+  min-width: 0;
+  flex: 1;
+}
+
+.errorCard strong {
+  font-size: 13px;
+}
+
+.errorCard p {
+  margin: 3px 0 0;
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.stateIcon,
+.emptyIcon {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 42px;
+  height: 42px;
+  border-radius: 13px;
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.errorCard .stateIcon {
+  background: var(--dsw-alias-interactive-bg-hover-danger);
+  color: var(--dsw-alias-state-error-primary);
+}
+
+.loadingCard {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  min-height: 120px;
+  color: var(--text-muted);
+  font-size: 12.5px;
+}
+
+.emptyCard {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 34px 20px;
+  text-align: center;
+}
+
+.emptyIcon {
+  width: 50px;
+  height: 50px;
+  border-radius: 16px;
+}
+
+.emptyCard h3,
+.collapsedForm h3 {
+  margin: 14px 0 0;
+  font-family: var(--dsw-font-family-heading);
+  font-size: 19px;
+  font-weight: 500;
+  line-height: 26px;
+}
+
+.emptyCard p,
+.collapsedForm p {
+  max-width: 420px;
+  margin: 7px 0 0;
+  color: var(--text-secondary);
+  font-size: 12.5px;
+  line-height: 1.75;
+}
+
+.emptyCard .primaryButton {
+  margin-top: 18px;
+}
+
+.permissionCard {
+  flex-shrink: 0;
+  padding: 13px;
+}
+
+.permissionHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+
+.permissionHeader > div {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.permissionHeader svg {
+  color: var(--accent);
+}
+
+.permissionHeader h3 {
+  margin: 0;
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 20px;
+}
+
+.permissionHeader > span {
+  color: var(--text-muted);
+  font-size: 10.5px;
+}
+
+.permissionGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 9px;
+}
+
+.permissionItem {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-width: 0;
+  min-height: 64px;
+  padding: 11px 12px;
+  border: 1px solid var(--border-hairline);
+  border-radius: 14px;
+  background: var(--bg-elevated);
+  color: var(--text-secondary);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition:
+    border-color var(--ds-transition-duration) var(--ds-ease-in-out),
+    background-color var(--ds-transition-duration) var(--ds-ease-in-out);
+}
+
+.permissionItem:hover {
+  border-color: var(--dsw-alias-border-l3);
+}
+
+.permissionItem > svg {
+  flex-shrink: 0;
+}
+
+.permissionText {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.permissionText strong {
+  color: var(--text-primary);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 18px;
+}
+
+.permissionText small {
+  color: inherit;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 16px;
+}
+
+.permissionItem.good {
+  border-color: color-mix(in srgb, var(--workspace-success) 24%, transparent);
+  background: var(--workspace-success-soft);
+  color: var(--workspace-success);
+}
+
+.permissionItem.warning {
+  border-color: color-mix(in srgb, var(--workspace-warning) 30%, transparent);
+  background: var(--workspace-warning-soft);
+  color: var(--workspace-warning);
+}
+
+.permissionItem.unavailable,
+.permissionItem.checking {
+  color: var(--text-muted);
+}
+
+.permissionHint {
+  margin: 9px 2px 0;
+  color: var(--text-muted);
+  font-size: 10.5px;
+  line-height: 17px;
+}
+
+.taskForm {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px;
+}
+
+.formHeading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.formHeading > div {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.formHeading svg {
+  color: var(--accent);
+}
+
+.formHeading strong {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.field {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.field > span {
+  color: var(--text-secondary);
+  font-size: 11.5px;
+  font-weight: 500;
+  line-height: 17px;
+}
+
+.field input,
+.field textarea,
+.field select {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  min-height: 40px;
+  padding: 9px 11px;
+  border: 1px solid var(--border-hairline);
+  border-radius: 11px;
+  outline: none;
+  background: var(--bg-elevated);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 12.5px;
+  line-height: 20px;
+  transition:
+    border-color var(--ds-transition-duration) var(--ds-ease-in-out),
+    box-shadow var(--ds-transition-duration) var(--ds-ease-in-out);
+}
+
+.field input::placeholder,
+.field textarea::placeholder {
+  color: var(--text-muted);
+}
+
+.field input:focus,
+.field textarea:focus,
+.field select:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+.field input:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.field textarea {
+  min-height: 82px;
+  resize: vertical;
+}
+
+.field small {
+  color: var(--text-muted);
+  font-size: 10.5px;
+  line-height: 16px;
+}
+
+.formGrid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.formFooter {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border-hairline);
+}
+
+.formFooter > p {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 10.5px;
+  line-height: 17px;
+}
+
+.formFooter > p svg {
+  flex-shrink: 0;
+}
+
+.formFooter > div,
+.modalActions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.taskGroup {
+  min-width: 0;
+}
+
+.taskGroup > .groupHeader {
+  padding: 0 2px 8px;
+  border-bottom: 0;
+}
+
+.taskList {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.taskCard {
+  padding: 14px;
+}
+
+.taskCardHeader {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+}
+
+.taskHeading {
+  min-width: 0;
+  flex: 1;
+}
+
+.taskTitleRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.categoryBadge {
+  padding: 1px 8px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.taskTitleRow h4 {
+  min-width: 0;
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 21px;
+  overflow-wrap: anywhere;
+}
+
+.taskSchedule {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 7px;
+  color: var(--text-muted);
+  font-size: 11px;
+  line-height: 17px;
+}
+
+.taskSchedule > svg {
+  flex-shrink: 0;
+}
+
+.scheduleState {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: 2px;
+  font-weight: 600;
+}
+
+.scheduleState.scheduled {
+  color: var(--workspace-success);
+}
+
+.scheduleState.disabled {
+  color: var(--text-muted);
+}
+
+.taskActions {
+  flex-shrink: 0;
+}
+
+.taskToggle {
+  min-height: 32px;
+  padding: 6px 9px;
+  font-size: 11px;
+}
+
+.toggleEnabled {
+  border-color: transparent;
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.toggleEnabled:hover {
+  background: color-mix(in srgb, var(--accent) 21%, transparent);
+}
+
+.toggleDisabled {
+  background: var(--bg-elevated);
+  color: var(--text-secondary);
+}
+
+.toggleDisabled:hover {
+  background: var(--dsw-alias-interactive-bg-hover-accent);
+  color: var(--accent);
+}
+
+.taskPrompt {
+  margin-top: 12px;
+  padding: 10px 12px;
+  border-radius: 13px;
+  background: var(--bg-elevated);
+}
+
+.taskPrompt > span {
+  color: var(--text-muted);
+  font-size: 10px;
+  font-weight: 500;
+  line-height: 15px;
+}
+
+.taskPrompt p {
+  display: -webkit-box;
+  margin: 4px 0 0;
+  overflow: hidden;
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.7;
+  white-space: pre-wrap;
+  word-break: break-word;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.skillsControlCard {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 13px;
+}
+
+.skillControlCopy {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 11px;
+}
+
+.skillControlCopy > div {
+  min-width: 0;
+}
+
+.skillControlIcon,
+.skillImportIcon,
+.skillCardIcon {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.skillControlCopy h3,
+.skillImportHeading h3 {
+  margin: 0;
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 20px;
+}
+
+.skillControlCopy p,
+.skillImportHeading p {
+  margin: 4px 0 0;
+  color: var(--text-secondary);
+  font-size: 11.5px;
+  line-height: 17px;
+}
+
+.skillSwitchControl,
+.skillToggleControl {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 8px;
+}
+
+.skillSwitchControl {
+  color: var(--text-secondary);
+  font-size: 11.5px;
+  font-weight: 500;
+}
+
+.skillSwitch {
+  position: relative;
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  box-sizing: border-box;
+  width: 38px;
+  height: 22px;
+  padding: 2px;
+  border: 1px solid var(--border-hairline);
+  border-radius: 999px;
+  background: var(--bg-elevated);
+  cursor: pointer;
+  transition:
+    border-color var(--ds-transition-duration) var(--ds-ease-in-out),
+    background-color var(--ds-transition-duration) var(--ds-ease-in-out);
+}
+
+.skillSwitch > span {
+  display: block;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--text-muted);
+  box-shadow: 0 1px 2px rgba(61, 47, 35, 0.16);
+  transition:
+    transform var(--ds-transition-duration) var(--ds-ease-in-out),
+    background-color var(--ds-transition-duration) var(--ds-ease-in-out);
+}
+
+.skillSwitch.switchEnabled {
+  border-color: transparent;
+  background: var(--accent);
+}
+
+.skillSwitch.switchEnabled > span {
+  background: var(--glass-surface);
+  transform: translateX(16px);
+}
+
+.skillSwitch:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.safetyCard {
+  border-color: color-mix(in srgb, var(--workspace-warning) 30%, transparent);
+  background: var(--workspace-warning-soft);
+}
+
+.safetyCard > svg {
+  color: var(--workspace-warning);
+}
+
+.safetyCard strong {
+  margin: 0;
+  color: var(--text-primary);
+  font-family: inherit;
+  font-size: inherit;
+  font-weight: 600;
+}
+
+.skillImportGrid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
+  align-items: start;
+  gap: 12px;
+}
+
+.skillImportStack {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.skillImportCard {
+  min-width: 0;
+  padding: 14px;
+}
+
+.skillImportHeading {
+  display: flex;
+  min-width: 0;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.skillImportHeading > div {
+  min-width: 0;
+}
+
+.skillInlineForm {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.skillInlineForm > .field {
+  min-width: 0;
+}
+
+.skillInlineForm > .primaryButton {
+  margin-top: 23px;
+}
+
+.skillImportAction {
+  display: flex;
+  margin-top: 12px;
+}
+
+.hiddenFileInput {
+  display: none;
+}
+
+.skillManualHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.skillManualHeader > .skillImportHeading {
+  flex: 1;
+}
+
+.skillManualForm {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin-top: 14px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border-hairline);
+}
+
+.skillFormGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.skillLibrary {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.skillLibrary > .groupHeader {
+  padding: 0 2px 8px;
+  border-bottom: 0;
+}
+
+.skillList {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.skillCard {
+  min-width: 0;
+  padding: 14px;
+}
+
+.skillCardHeader {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+}
+
+.skillIdentity {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.skillHeading {
+  min-width: 0;
+}
+
+.skillTitleRow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px;
+}
+
+.skillTitleRow h4 {
+  min-width: 0;
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 21px;
+  overflow-wrap: anywhere;
+}
+
+.sourceBadge {
+  padding: 1px 7px;
+  border-radius: 7px;
+  background: var(--bg-elevated);
+  color: var(--text-muted);
+  font-size: 10.5px;
+  font-weight: 500;
+  line-height: 18px;
+  white-space: nowrap;
+}
+
+.skillHeading p {
+  display: -webkit-box;
+  margin: 6px 0 0;
+  overflow: hidden;
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.65;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.skillActions {
+  display: flex;
+  flex-shrink: 0;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 7px;
+}
+
+.skillState {
+  min-width: 52px;
+  color: var(--text-muted);
+  font-size: 11px;
+  line-height: 17px;
+  text-align: right;
+}
+
+.skillActions .secondaryButton {
+  min-height: 32px;
+  padding: 6px 9px;
+  font-size: 11.5px;
+}
+
+.skillActions .iconButton {
+  width: 32px;
+  min-width: 32px;
+  height: 32px;
+  min-height: 32px;
+}
+
+.skillMarkdownModal {
+  width: 720px;
+  max-width: calc(100vw - 32px);
+  max-height: calc(100dvh - 48px);
+  overflow: hidden;
+  border-radius: 22px;
+}
+
+.skillMarkdownMain,
+.skillMarkdownContent {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  flex-direction: column;
+}
+
+.skillMarkdownPath {
+  display: flex;
+  flex-shrink: 0;
+  min-width: 0;
+  align-items: center;
+  gap: 7px;
+  color: var(--text-muted);
+}
+
+.skillMarkdownPath > svg {
+  flex-shrink: 0;
+  color: var(--accent);
+}
+
+.skillMarkdownPath code {
+  overflow: hidden;
+  font-family: var(--ds-font-family-code);
+  font-size: 11.5px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.skillMarkdown {
+  flex: 1;
+  min-height: 0;
+  margin: 10px 0 0;
+  padding: 14px;
+  overflow: auto;
+  border: 1px solid var(--border-hairline);
+  border-radius: 13px;
+  background: var(--bg-app);
+  color: var(--text-secondary);
+  font-family: var(--ds-font-family-code);
+  font-size: 12px;
+  line-height: 1.75;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.newFileModal {
+  width: 440px;
+  max-width: calc(100vw - 32px);
+  border-radius: 22px;
+}
+
+.newFileMain {
+  min-height: 0;
+  color: var(--text-secondary);
+}
+
+.modalForm,
+.collapsedForm {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.collapsedForm {
+  align-items: center;
+  padding: 4px 0 2px;
+  text-align: center;
+}
+
+.modalActions {
+  margin-top: 2px;
+}
+
+.spinner {
+  animation: workspace-spin 0.9s linear infinite;
+}
+
+@keyframes workspace-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.workspace button:focus-visible,
+.newFileModal button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+@media (max-width: 800px) {
+  .formGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .skillImportGrid {
+    grid-template-columns: 1fr;
+  }
+
+  .sectionHeading .location {
+    max-width: 46vw;
+  }
+}
+
+@media (max-width: 640px) {
+  .tabs {
+    margin-bottom: 14px;
+  }
+
+  .sectionHeader {
+    align-items: flex-start;
+    gap: 12px;
+  }
+
+  .sectionHeading h2 {
+    font-size: 23px;
+  }
+
+  .sectionHeading .location {
+    max-width: 42vw;
+  }
+
+  .toolbar {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .toolbarActions {
+    justify-content: flex-end;
+  }
+
+  .permissionGrid {
+    grid-template-columns: 1fr;
+  }
+
+  .previewTitle {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .previewActions {
+    width: 100%;
+  }
+
+  .taskCardHeader {
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .taskActions {
+    align-self: flex-end;
+  }
+
+  .skillsControlCard {
+    flex-wrap: wrap;
+  }
+
+  .skillSwitchControl {
+    margin-left: auto;
+  }
+
+  .skillManualHeader {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .skillManualHeader > button {
+    align-self: flex-end;
+  }
+
+  .skillCardHeader {
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .skillActions {
+    width: 100%;
+  }
+
+  .skillToggleControl {
+    margin-right: auto;
+  }
+
+  .formFooter {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .formFooter > div {
+    width: 100%;
+  }
+}
+
+@media (max-width: 480px) {
+  .panel {
+    gap: 14px;
+    padding-inline: 0;
+  }
+
+  .tab {
+    gap: 5px;
+    padding-inline: 6px;
+    font-size: 11.5px;
+  }
+
+  .tabCount {
+    min-width: 18px;
+    height: 18px;
+    padding-inline: 4px;
+    font-size: 10px;
+  }
+
+  .sectionHeading h2 {
+    font-size: 21px;
+  }
+
+  .sectionHeading p {
+    font-size: 11px;
+  }
+
+  .sectionHeading .location {
+    max-width: 38vw;
+    font-size: 10px;
+  }
+
+  .primaryButton.primaryButton {
+    min-height: 36px;
+    height: 36px;
+    padding-inline: 11px;
+    font-size: 12px;
+  }
+
+  .infoCard {
+    padding: 11px 12px;
+  }
+
+  .currentPath {
+    min-width: 100px;
+  }
+
+  .fileRow {
+    flex-wrap: wrap;
+    padding: 4px;
+  }
+
+  .fileMain {
+    flex-basis: 100%;
+  }
+
+  .fileActions {
+    width: 100%;
+    justify-content: flex-end;
+    padding: 0 3px 3px;
+  }
+
+  .groupHeader {
+    padding-inline: 11px;
+  }
+
+  .groupName h3 {
+    font-size: 12.5px;
+  }
+
+  .errorCard {
+    align-items: flex-start;
+    flex-wrap: wrap;
+  }
+
+  .errorCard .secondaryButton {
+    margin-left: 54px;
+  }
+
+  .taskCard,
+  .taskForm,
+  .permissionCard,
+  .skillsControlCard,
+  .skillImportCard,
+  .skillCard {
+    padding: 12px;
+  }
+
+  .skillInlineForm {
+    grid-template-columns: 1fr;
+  }
+
+  .skillInlineForm > .primaryButton {
+    width: 100%;
+    margin-top: 0;
+  }
+
+  .skillState {
+    min-width: 44px;
+  }
+
+  .taskSchedule {
+    gap: 5px;
+  }
+
+  .formGrid,
+  .skillFormGrid {
+    grid-template-columns: 1fr;
+  }
+
+  .modalActions {
+    justify-content: stretch;
+  }
+
+  .modalActions > button {
+    flex: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .spinner {
+    animation: none;
+  }
+}
