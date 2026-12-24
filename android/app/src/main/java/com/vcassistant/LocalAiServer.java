@@ -240,15 +240,28 @@ public class LocalAiServer extends NanoHTTPD {
             return proxyChat(session);
         }
         if ("/ky/inbox".equals(uri)) {
-            if (method == Method.GET) {
-                return json(Response.Status.OK, inboxJson());
+            try {
+                if (method == Method.GET) {
+                    return json(Response.Status.OK, inboxJson());
+                }
+                if (method == Method.POST) {
+                    return inboxAdd(session);
+                }
+                if (method == Method.DELETE) {
+                    clearInboxAndSharedFiles();
+                    return json(Response.Status.OK, "{\"ok\":true,\"count\":0}");
+                }
+            } catch (Exception failure) {
+                return json(Response.Status.INTERNAL_ERROR, error("收件箱操作失败: " + failure.getMessage()));
             }
-            if (method == Method.POST) {
-                return inboxAdd(session);
-            }
-            if (method == Method.DELETE) {
-                clearInboxAndSharedFiles();
-                return json(Response.Status.OK, "{\"ok\":true,\"count\":0}");
+        }
+        if ("/ky/inbox/ack".equals(uri) && method == Method.POST) {
+            try {
+                JSONObject body = new JSONObject(readJsonBody(session));
+                int count = ackInboxItems(body.optJSONArray("ids"));
+                return json(Response.Status.OK, new JSONObject().put("ok", true).put("count", count).toString());
+            } catch (Exception failure) {
+                return json(Response.Status.BAD_REQUEST, error("确认参数无效: " + failure.getMessage()));
             }
         }
         if (uri.startsWith("/ky/files/") && method == Method.GET) {
@@ -264,39 +277,17 @@ public class LocalAiServer extends NanoHTTPD {
         return json(Response.Status.NOT_FOUND, error("unknown endpoint: " + uri));
     }
 
-    /* ── KY 导入收件箱：vc-assistant 生成的内容暂存在这里，KY 拉取后映射进对应板块 ── */
-    private static final java.util.List<JSONObject> INBOX =
-            new java.util.concurrent.CopyOnWriteArrayList<JSONObject>();
+    /* ── KY 桥接存储：收件箱、待消费导入包与文件令牌统一落盘到应用私有目录，
+       进程被杀或切后台回收后不丢；KY 按条 ACK 后才移除对应条目与其独占文件令牌。 ── */
+    private static final Object STORE_LOCK = new Object();
+    private static final String STORE_FILE_NAME = "ky_bridge_store.json";
+    private static final java.util.List<JSONObject> INBOX = new java.util.ArrayList<>();
     private static final int INBOX_LIMIT = 50;
-
-    private static String inboxJson() {
-        try {
-            JSONArray items = new JSONArray();
-            for (JSONObject item : INBOX) {
-                items.put(item);
-            }
-            return new JSONObject().put("items", items).toString();
-        } catch (Exception error) {
-            return "{\"items\":[]}";
-        }
-    }
-
-    /** 供插件在本机直接投递（不经过 HTTP，避免 WebView 对回环明文请求的限制）。 */
-    public static int addInboxItem(JSONObject item) throws Exception {
-        if (item == null) {
-            throw new Exception("空内容");
-        }
-        if (!item.has("ts")) {
-            item.put("ts", System.currentTimeMillis());
-        }
-        INBOX.add(0, item);
-        while (INBOX.size() > INBOX_LIMIT) {
-            INBOX.remove(INBOX.size() - 1);
-        }
-        return INBOX.size();
-    }
-
-    /* ── 文件直达分享：工作区文件以一次性令牌 URL 暴露给同机 KY 拉取（30 分钟过期，过期自动清理）── */
+    private static final java.util.List<String> PENDING_IMPORTS = new java.util.ArrayList<>();
+    private static final int PENDING_IMPORTS_LIMIT = 10;
+    private static final java.util.Map<String, SharedFile> SHARED_FILES = new HashMap<>();
+    private static final long SHARED_FILE_TTL_MS = 24 * 60 * 60 * 1000L;
+    private static boolean storeLoaded = false;
 
     private static final class SharedFile {
         final java.io.File file;
@@ -308,28 +299,211 @@ public class LocalAiServer extends NanoHTTPD {
         }
     }
 
-    private static final java.util.Map<String, SharedFile> SHARED_FILES =
-            new java.util.concurrent.ConcurrentHashMap<>();
-    private static final long SHARED_FILE_TTL_MS = 30 * 60 * 1000;
-
-    /** 注册一个可下载文件并返回令牌；同时清理已过期条目。 */
-    public static String registerSharedFile(java.io.File file) {
-        long now = System.currentTimeMillis();
-        SHARED_FILES.entrySet().removeIf(entry -> entry.getValue().expiresAt < now);
-        String token = java.util.UUID.randomUUID().toString();
-        SHARED_FILES.put(token, new SharedFile(file, now + SHARED_FILE_TTL_MS));
-        return token;
+    private static java.io.File storeFile() throws IOException {
+        if (appContext == null) {
+            throw new IOException("应用上下文未就绪");
+        }
+        return new java.io.File(appContext.getFilesDir(), STORE_FILE_NAME);
     }
 
-    /** 清空收件箱时同步撤销尚未使用的文件下载令牌。 */
-    private static void clearInboxAndSharedFiles() {
-        INBOX.clear();
-        SHARED_FILES.clear();
+    private static void ensureStoreLoadedLocked() throws Exception {
+        if (storeLoaded) {
+            return;
+        }
+        java.io.File target = storeFile();
+        if (target.isFile()) {
+            StringBuilder text = new StringBuilder();
+            try (BufferedReader reader = new BufferedReader(new InputStreamReader(
+                    new java.io.FileInputStream(target), StandardCharsets.UTF_8))) {
+                char[] buffer = new char[4096];
+                int read;
+                while ((read = reader.read(buffer)) != -1) {
+                    text.append(buffer, 0, read);
+                }
+            }
+            try {
+                JSONObject root = new JSONObject(text.toString());
+                JSONArray inbox = root.optJSONArray("inbox");
+                if (inbox != null) {
+                    for (int i = 0; i < inbox.length(); i++) {
+                        JSONObject item = inbox.optJSONObject(i);
+                        if (item != null) {
+                            INBOX.add(item);
+                        }
+                    }
+                }
+                JSONArray imports = root.optJSONArray("imports");
+                if (imports != null) {
+                    for (int i = 0; i < imports.length(); i++) {
+                        PENDING_IMPORTS.add(imports.getString(i));
+                    }
+                }
+                JSONArray files = root.optJSONArray("sharedFiles");
+                long now = System.currentTimeMillis();
+                if (files != null) {
+                    for (int i = 0; i < files.length(); i++) {
+                        JSONObject entry = files.optJSONObject(i);
+                        if (entry == null) {
+                            continue;
+                        }
+                        String token = entry.optString("token", "");
+                        String path = entry.optString("path", "");
+                        long expiresAt = entry.optLong("expiresAt", 0);
+                        if (!token.isEmpty() && !path.isEmpty() && expiresAt >= now) {
+                            SHARED_FILES.put(token, new SharedFile(new java.io.File(path), expiresAt));
+                        }
+                    }
+                }
+            } catch (org.json.JSONException error) {
+                // 文件损坏（如异常截断）时备份后从空存储自愈，避免收件箱与文件接口永久 500。
+                java.io.File backup = new java.io.File(target.getParentFile(), STORE_FILE_NAME + ".corrupt");
+                if (!target.renameTo(backup)) {
+                    Log.w(TAG, "无法备份损坏的桥接存储文件，仅重置内存态");
+                }
+                INBOX.clear();
+                PENDING_IMPORTS.clear();
+                SHARED_FILES.clear();
+                Log.w(TAG, "桥接存储 JSON 损坏，已自愈重建: " + error.getMessage());
+            }
+        }
+        storeLoaded = true;
+    }
+
+    private static void saveStoreLocked() throws Exception {
+        java.io.File target = storeFile();
+        java.io.File temp = new java.io.File(target.getParentFile(), STORE_FILE_NAME + ".tmp");
+        JSONArray inbox = new JSONArray();
+        for (JSONObject item : INBOX) {
+            inbox.put(item);
+        }
+        JSONArray imports = new JSONArray();
+        for (String payload : PENDING_IMPORTS) {
+            imports.put(payload);
+        }
+        JSONArray files = new JSONArray();
+        long now = System.currentTimeMillis();
+        for (Map.Entry<String, SharedFile> entry : SHARED_FILES.entrySet()) {
+            if (entry.getValue().expiresAt >= now) {
+                files.put(new JSONObject()
+                        .put("token", entry.getKey())
+                        .put("path", entry.getValue().file.getAbsolutePath())
+                        .put("expiresAt", entry.getValue().expiresAt));
+            }
+        }
+        JSONObject root = new JSONObject().put("inbox", inbox).put("imports", imports).put("sharedFiles", files);
+        try (java.io.FileOutputStream output = new java.io.FileOutputStream(temp)) {
+            output.write(root.toString().getBytes(StandardCharsets.UTF_8));
+            output.getFD().sync();
+        }
+        if (!temp.renameTo(target)) {
+            temp.delete();
+            throw new IOException("无法原子替换桥接存储文件");
+        }
+    }
+
+    private static String inboxJson() throws Exception {
+        synchronized (STORE_LOCK) {
+            ensureStoreLoadedLocked();
+            JSONArray items = new JSONArray();
+            for (JSONObject item : INBOX) {
+                items.put(item);
+            }
+            return new JSONObject().put("items", items).toString();
+        }
+    }
+
+    /** 供插件在本机直接投递（不经过 HTTP，避免 WebView 对回环明文请求的限制）。 */
+    public static int addInboxItem(JSONObject item) throws Exception {
+        if (item == null) {
+            throw new Exception("空内容");
+        }
+        synchronized (STORE_LOCK) {
+            ensureStoreLoadedLocked();
+            if (item.optString("id", "").isEmpty()) {
+                item.put("id", java.util.UUID.randomUUID().toString());
+            }
+            if (!item.has("ts")) {
+                item.put("ts", System.currentTimeMillis());
+            }
+            INBOX.add(0, item);
+            while (INBOX.size() > INBOX_LIMIT) {
+                INBOX.remove(INBOX.size() - 1);
+            }
+            saveStoreLocked();
+            return INBOX.size();
+        }
+    }
+
+    /** 按条目 id 确认移除；仅当文件令牌不再被其它条目引用时一并撤销。返回剩余条数。 */
+    public static int ackInboxItems(JSONArray ids) throws Exception {
+        synchronized (STORE_LOCK) {
+            ensureStoreLoadedLocked();
+            java.util.Set<String> wanted = new java.util.HashSet<>();
+            if (ids != null) {
+                for (int i = 0; i < ids.length(); i++) {
+                    String id = ids.optString(i, "");
+                    if (!id.isEmpty()) {
+                        wanted.add(id);
+                    }
+                }
+            }
+            java.util.Set<String> releasedTokens = new java.util.HashSet<>();
+            java.util.Iterator<JSONObject> iterator = INBOX.iterator();
+            while (iterator.hasNext()) {
+                JSONObject item = iterator.next();
+                if (wanted.contains(item.optString("id", ""))) {
+                    iterator.remove();
+                    String token = item.optString("fileToken", "");
+                    if (!token.isEmpty()) {
+                        releasedTokens.add(token);
+                    }
+                }
+            }
+            for (JSONObject item : INBOX) {
+                releasedTokens.remove(item.optString("fileToken", ""));
+            }
+            for (String token : releasedTokens) {
+                SHARED_FILES.remove(token);
+            }
+            saveStoreLocked();
+            return INBOX.size();
+        }
+    }
+
+    /** 注册一个可下载文件并返回令牌（24 小时有效，ACK 时提前清理，下载不销毁令牌）。 */
+    public static String registerSharedFile(java.io.File file) throws Exception {
+        synchronized (STORE_LOCK) {
+            ensureStoreLoadedLocked();
+            long now = System.currentTimeMillis();
+            SHARED_FILES.entrySet().removeIf(entry -> entry.getValue().expiresAt < now);
+            String token = java.util.UUID.randomUUID().toString();
+            SHARED_FILES.put(token, new SharedFile(file, now + SHARED_FILE_TTL_MS));
+            saveStoreLocked();
+            return token;
+        }
+    }
+
+    /** 清空收件箱时同步撤销文件下载令牌。 */
+    private static void clearInboxAndSharedFiles() throws Exception {
+        synchronized (STORE_LOCK) {
+            ensureStoreLoadedLocked();
+            INBOX.clear();
+            SHARED_FILES.clear();
+            saveStoreLocked();
+        }
     }
 
     private Response serveSharedFile(String token) {
-        SharedFile shared = SHARED_FILES.remove(token);
-        if (shared == null || shared.expiresAt < System.currentTimeMillis()) {
+        SharedFile shared;
+        try {
+            synchronized (STORE_LOCK) {
+                ensureStoreLoadedLocked();
+                shared = SHARED_FILES.get(token);
+            }
+        } catch (Exception failure) {
+            return json(Response.Status.INTERNAL_ERROR, error("无法读取存储: " + failure.getMessage()));
+        }
+        if (shared == null || shared.expiresAt < System.currentTimeMillis() || !shared.file.isFile()) {
             return json(Response.Status.NOT_FOUND, error("文件链接不存在或已过期，请重新发送"));
         }
         Response response;
@@ -367,27 +541,38 @@ public class LocalAiServer extends NanoHTTPD {
                     .put("count", count)
                     .toString());
         } catch (Exception error) {
-            return json(Response.Status.BAD_REQUEST, error("内容不是合法 JSON"));
+            return json(Response.Status.INTERNAL_ERROR, error("写入收件箱失败: " + error.getMessage()));
         }
     }
 
     /* ── MCP 服务端（Streamable HTTP 最小实现）：KY 等本机应用以标准 MCP 客户端接入，
-       替代原文件导出包 + Intent 引用的定制通道；导入包先入队，JS 侧在启动/切前台时排空消费。 ── */
+       替代原文件导出包 + Intent 引用的定制通道；导入包先落盘入队，JS 侧在启动/切前台时排空消费。 ── */
 
-    private static final java.util.List<String> PENDING_IMPORTS =
-            new java.util.concurrent.CopyOnWriteArrayList<>();
-    private static final int PENDING_IMPORTS_LIMIT = 10;
+    private static void enqueuePendingImport(String json) throws Exception {
+        synchronized (STORE_LOCK) {
+            ensureStoreLoadedLocked();
+            PENDING_IMPORTS.add(json);
+            while (PENDING_IMPORTS.size() > PENDING_IMPORTS_LIMIT) {
+                PENDING_IMPORTS.remove(0);
+            }
+            saveStoreLocked();
+        }
+    }
 
     /** 取走并清空 MCP 导入队列（供插件 consumeMcpImports 调用）。 */
-    public static JSONArray drainPendingImports() {
-        JSONArray payloads = new JSONArray();
-        synchronized (PENDING_IMPORTS) {
+    public static JSONArray drainPendingImports() throws Exception {
+        synchronized (STORE_LOCK) {
+            ensureStoreLoadedLocked();
+            JSONArray payloads = new JSONArray();
             for (String payload : PENDING_IMPORTS) {
                 payloads.put(payload);
             }
-            PENDING_IMPORTS.clear();
+            if (!PENDING_IMPORTS.isEmpty()) {
+                PENDING_IMPORTS.clear();
+                saveStoreLocked();
+            }
+            return payloads;
         }
-        return payloads;
     }
 
     private static String rpcResult(Object id, JSONObject result) throws Exception {
@@ -434,6 +619,12 @@ public class LocalAiServer extends NanoHTTPD {
                     .put("description", "条目类型，默认 note"));
             properties.put("title", new JSONObject().put("type", "string"));
             properties.put("content", new JSONObject().put("type", "string"));
+            properties.put("conversationId", new JSONObject().put("type", "string"));
+            properties.put("sessionTitle", new JSONObject().put("type", "string"));
+        } else if (name.equals("inbox_ack")) {
+            properties.put("ids", new JSONObject().put("type", "array")
+                    .put("items", new JSONObject().put("type", "string"))
+                    .put("description", "已成功处理并落库的收件箱条目 id 列表"));
         }
         JSONObject schema = new JSONObject()
                 .put("type", "object")
@@ -460,6 +651,7 @@ public class LocalAiServer extends NanoHTTPD {
                         "把一条内容投递到 KY 收件箱（KY 侧拉取后决定导入板块）",
                         false, "content"))
                 .put(mcpTool("inbox_list", "列出 KY 收件箱当前全部条目（JSON）", true))
+                .put(mcpTool("inbox_ack", "按条目 id 确认移除已处理完成的收件箱条目，并释放独占文件令牌", false, "ids"))
                 .put(mcpTool("inbox_clear", "清空 KY 收件箱", false));
     }
 
@@ -475,13 +667,8 @@ public class LocalAiServer extends NanoHTTPD {
                 if (json.isEmpty()) {
                     return toolError("缺少 json 参数");
                 }
-                synchronized (PENDING_IMPORTS) {
-                    PENDING_IMPORTS.add(json);
-                    while (PENDING_IMPORTS.size() > PENDING_IMPORTS_LIMIT) {
-                        PENDING_IMPORTS.remove(0);
-                    }
-                }
-                return toolText("已接收 KY 导入包；VC 将在下次打开或切回前台时完成导入。");
+                enqueuePendingImport(json);
+                return toolText("已接收并落盘 KY 导入包；VC 将在下次打开或切回前台时完成导入。");
             }
             case "ky_quote": {
                 String markdown = args.optString("markdown", "");
@@ -507,11 +694,27 @@ public class LocalAiServer extends NanoHTTPD {
                         .put("title", args.optString("title", ""))
                         .put("content", content)
                         .put("src", "mcp");
+                String conversationId = args.optString("conversationId", "");
+                String sessionTitle = args.optString("sessionTitle", "");
+                if (!conversationId.isEmpty()) {
+                    item.put("conversationId", conversationId);
+                }
+                if (!sessionTitle.isEmpty()) {
+                    item.put("sessionTitle", sessionTitle);
+                }
                 int count = addInboxItem(item);
                 return toolText("已写入 KY 收件箱，当前共 " + count + " 条。");
             }
             case "inbox_list":
                 return toolText(inboxJson());
+            case "inbox_ack": {
+                JSONArray ids = args.optJSONArray("ids");
+                if (ids == null) {
+                    return toolError("缺少 ids 参数");
+                }
+                int remaining = ackInboxItems(ids);
+                return toolText(new JSONObject().put("ok", true).put("count", remaining).toString());
+            }
             case "inbox_clear":
                 clearInboxAndSharedFiles();
                 return toolText("KY 收件箱已清空。");

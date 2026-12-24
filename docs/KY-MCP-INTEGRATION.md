@@ -8,7 +8,7 @@
 - 传输：Streamable HTTP，无状态。每次请求一个 JSON-RPC 2.0 POST；响应可为普通 JSON 或 SSE（KY 客户端两种都要能解析；VC 服务端返回普通 JSON）
 - 协议版本：`2025-03-26`（initialize 时回显客户端请求版本）
 - 会话：服务端无状态，不下发 `Mcp-Session-Id`；客户端发不发会话头都可以
-- 头部：POST 必须使用 `Content-Type: application/json; charset=utf-8`（可省略 charset，服务端按 UTF-8 解码；`text/plain` 等非 JSON 类型会被拒绝），`Accept: application/json, text/event-stream`；跨域请求只放行回环来源（`localhost` / `127.0.0.1` / `::1` 的任意端口，排除预览端口 18346）并回显该 Origin，非白名单 Origin 直接返回 403；Host 头必须是回环地址；无 Origin 的原生客户端不受影响。收件箱文件下载链接为一次性链接，30 分钟过期，清空收件箱会同步失效。
+- 头部：POST 必须使用 `Content-Type: application/json; charset=utf-8`（可省略 charset，服务端按 UTF-8 解码；`text/plain` 等非 JSON 类型会被拒绝），`Accept: application/json, text/event-stream`；跨域请求只放行回环来源（`localhost` / `127.0.0.1` / `::1` 的任意端口，排除预览端口 18346）并回显该 Origin，非白名单 Origin 直接返回 403；Host 头必须是回环地址；无 Origin 的原生客户端不受影响。收件箱、导入队列与文件令牌均落盘持久化（`files/ky_bridge_store.json`）；文件下载链接 24 小时有效、可重复下载，对应条目 ACK 或清空收件箱后失效。
 
 ## 握手流程（KY 客户端必须按序）
 
@@ -23,12 +23,13 @@
 
 | 工具 | 参数 | 语义 |
 |---|---|---|
-| `ky_import_bundle` | `json`（必填，string） | KY 连接器 bundle 或单模块导出 JSON 原文。服务端仅入队并立即确认；VC 在下次打开/切前台（或前台时定时排空）时完成导入（闪卡+学习资料）。进程被杀时队列丢失，KY 重试即可 |
+| `ky_import_bundle` | `json`（必填，string） | KY 连接器 bundle 或单模块导出 JSON 原文。服务端落盘入队并立即确认；VC 在下次打开/切前台（或前台时定时排空）时完成导入（闪卡+学习资料），进程被杀后队列仍在 |
 | `ky_quote` | `markdown`（必填）、`title`、`fullText`、`conversationId` | 把选中内容引用填进 VC 对应会话输入框；会话不存在时退化为新对话并附全文。待处理槽单份，后到覆盖先到，KY 应串行发送 |
-| `inbox_push` | `title`、`content`；`type` 可选（默认 note） | 写入 KY 收件箱（VC 生成内容投递到 KY 的通道） |
-| （收件箱文件条目，无独立工具） | `inbox_list` 返回项中 `type:"file"`，`content` 为下载 URL，另有 `ext`、`size` | VC 投递 PDF/EPUB/HTML 时用：条目里的 URL 是回环一次性链接（30 分钟过期），KY 拉取收件箱时对 file 条目按 `content` 的 URL 下载文件并用对应阅读器打开，落盘后连同条目一起清理 |
-| `inbox_list` | 无 | 返回收件箱 JSON（含 items 数组） |
-| `inbox_clear` | 无 | 清空收件箱 |
+| `inbox_push` | `title`、`content`；`type` 可选（默认 note）；`conversationId`、`sessionTitle` 可选 | 写入 KY 收件箱（VC 生成内容投递到 KY 的通道）；带 `conversationId` 的笔记在 KY 导入后，划词引用可回到原 VC 会话 |
+| （收件箱文件条目，无独立工具） | `inbox_list` 返回项中 `type:"file"`，`content` 为下载 URL，另有 `ext`、`size` | VC 投递 PDF/EPUB/HTML 时用：条目里的 URL 24 小时内可重复下载，KY 拉取收件箱时对 file 条目按 `content` 的 URL 下载文件并用对应阅读器打开，落库成功后 ACK 该条目 |
+| `inbox_list` | 无 | 返回收件箱 JSON（含 items 数组，每项带唯一 `id`） |
+| `inbox_ack` | `ids`（必填，string[]） | 按条目 `id` 确认移除已成功落库的条目；对应独占的文件下载令牌同步失效。失败或未处理的条目不传、保留待重试 |
+| `inbox_clear` | 无 | 整表清空收件箱（调试用；KY 正常同步用 `inbox_ack`） |
 
 `tools/call` 结果格式：`{content:[{type:"text",text:"..."}]}`；工具级错误用 `isError:true` + text 说明，不要用 JSON-RPC error（协议错误才用 error）。
 
@@ -38,17 +39,17 @@
 |---|---|
 | 「导出给 VC」文件 / 分享 JSON | `ky_import_bundle(json=全文)` |
 | 「引用到 AI」Intent | `ky_quote(markdown, title, fullText, conversationId)` |
-| 拉取 VC 收件箱 `/ky/inbox` GET/DELETE | `inbox_list` / `inbox_clear` 工具 |
-| VC→KY 发 PDF/EPUB/HTML 文件 | 收件箱 file 条目（content=一次性下载 URL），KY 按 URL 拉取落盘打开 |
+| 拉取 VC 收件箱 `/ky/inbox` GET/DELETE | `inbox_list` / `inbox_ack(ids)` 工具 |
+| VC→KY 发 PDF/EPUB/HTML 文件 | 收件箱 file 条目（content=限时下载 URL），KY 按 URL 拉取落盘打开后 ACK 条目 |
 | 模型代理 `/v1/chat/completions` | 保留不动（OpenAI 兼容接口，不是 MCP） |
 
 ## 验收清单（KY 改造完成后逐条验）
 
 1. initialize → serverInfo.name == `vc-assistant`
-2. tools/list → 上表 5 个工具齐全，`ky_import_bundle` 的 inputSchema.required 含 `json`
+2. tools/list → 上表 6 个工具齐全，`ky_import_bundle` 的 inputSchema.required 含 `json`，`inbox_ack` 含 `ids`
 3. 调 `ky_import_bundle` 发一个最小 vocab 包 → 切回 VC 前台后闪卡库出现对应词条
 4. 调 `ky_quote` → VC 打开对应会话且输入框预填引用文字（不自动发送）
-5. 调 `inbox_push` 后 `inbox_list` 能读回条目，`inbox_clear` 后列表为空
+5. 调 `inbox_push`（含 `conversationId`）后 `inbox_list` 能读回条目与 `id`，`inbox_ack(ids=[id])` 后该条目消失且其它条目不受影响
 6. 断开重连（重启 KY 进程）后握手可重新完成（服务端无状态）
 
 ## 注意事项

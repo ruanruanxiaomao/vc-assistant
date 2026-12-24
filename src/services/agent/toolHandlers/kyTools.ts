@@ -19,9 +19,7 @@ import {
   writeWorkspaceFileWithChange,
 } from '../toolRuntime.js'
 
-export const runKyTools = async (
-  execution: ToolExecution
-): Promise<string | undefined> => {
+export const runKyTools = async (execution: ToolExecution): Promise<string | undefined> => {
   const { name, args, context, signal } = execution
   switch (name) {
     case 'import_ky_bundle': {
@@ -55,7 +53,7 @@ export const runKyTools = async (
         .split(',')
         .map((item) => item.trim())
         .filter(Boolean)
-      const imported = { notes: 0, flashcards: 0, skipped: 0 }
+      const imported = { notes: 0, notesSkipped: 0, flashcards: 0, skipped: 0 }
       const notes = targets.includes('notes') ? collectStudyNotes(bundle) : []
       const existingFronts = new Set(getFlashcardsSnapshot().cards.map((card) => card.front.trim()))
       const cards = targets.includes('flashcards')
@@ -72,26 +70,48 @@ export const runKyTools = async (
 
       if (!dryRun) {
         if (notes.length > 0) {
-          const stamp = new Date().toISOString().replace(/[-:T]/g, '').slice(0, 14)
-          const base = `imports/ky-next/${stamp}`
-          const diff = notes
-            .map((note) => `+ ${base}/${note.path} (${note.content.length} 字符)`)
-            .join('\n')
-          if (context.approveChange) {
-            const approved = await context.approveChange({
-              path: base,
-              kind: 'create',
-              diff: `从 KY 连接器导入 ${notes.length} 份学习资料：\n${diff}`,
-            })
-            if (!approved) {
-              throw new Error('用户拒绝导入，未写入任何文件')
-            }
-          }
+          // 固定镜像目录：同一篇 KY 资料重复导入时原地更新，不再按时间戳生成重复副本。
+          const base = 'imports/ky-next'
+          const changed: Array<{ path: string; content: string; existed: boolean }> = []
           for (const note of notes) {
-            const path = `${base}/${note.path}`
-            await AgentTools.writeFile({ path, content: note.content })
-            recordCreatedFile(context, path, `KY 连接器导入：${note.path}`)
-            imported.notes += 1
+            const path = normalizeWorkspacePath(`${base}/${note.path}`)
+            let existing: string | null = null
+            try {
+              existing = (await AgentTools.readFile({ path, maxBytes: 10 * 1024 * 1024 })).content
+            } catch {
+              existing = null
+            }
+            if (
+              existing === note.content ||
+              (existing !== null && existing.trim() === note.content.trim())
+            ) {
+              imported.notesSkipped += 1
+              continue
+            }
+            changed.push({ path, content: note.content, existed: existing !== null })
+          }
+          if (changed.length > 0) {
+            const diff = changed
+              .map(
+                (note) => `${note.existed ? '~' : '+'} ${note.path} (${note.content.length} 字符)`
+              )
+              .join('\n')
+            if (context.approveChange) {
+              const kind = changed.every((note) => note.existed) ? 'update' : 'create'
+              const approved = await context.approveChange({
+                path: base,
+                kind,
+                diff: `从 KY 连接器同步 ${changed.length} 份学习资料：\n${diff}`,
+              })
+              if (!approved) {
+                throw new Error('用户拒绝导入，未写入任何文件')
+              }
+            }
+            for (const note of changed) {
+              await AgentTools.writeFile({ path: note.path, content: note.content })
+              recordCreatedFile(context, note.path, `KY 连接器同步：${note.path}`)
+              imported.notes += 1
+            }
           }
         }
         if (cards.length > 0) {
@@ -180,7 +200,9 @@ export const runKyTools = async (
       let sentToKy = false
       let kyError = ''
       try {
-        await sendToKyInbox(title, markdown)
+        await sendToKyInbox(title, markdown, {
+          ...(context.sessionId ? { conversationId: context.sessionId } : {}),
+        })
         sentToKy = true
       } catch (error) {
         kyError = error instanceof Error ? error.message : String(error)

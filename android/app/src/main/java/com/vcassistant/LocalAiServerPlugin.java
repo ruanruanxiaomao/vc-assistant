@@ -8,6 +8,9 @@ import com.getcapacitor.annotation.CapacitorPlugin;
 
 import org.json.JSONObject;
 
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
@@ -21,6 +24,31 @@ import java.util.Map;
  */
 @CapacitorPlugin(name = "LocalAiServer")
 public class LocalAiServerPlugin extends Plugin {
+
+    private static final int MAX_HTTP_RESPONSE_BYTES = 2 * 1024 * 1024;
+
+    private static String readLimitedBody(InputStream stream) throws IOException {
+        if (stream == null) {
+            return "";
+        }
+        ByteArrayOutputStream output = new ByteArrayOutputStream();
+        byte[] buffer = new byte[8192];
+        int total = 0;
+        try (InputStream input = stream) {
+            while (true) {
+                int read = input.read(buffer);
+                if (read < 0) {
+                    break;
+                }
+                total += read;
+                if (total > MAX_HTTP_RESPONSE_BYTES) {
+                    throw new IOException("MCP 响应体超过 2 MB 上限");
+                }
+                output.write(buffer, 0, read);
+            }
+        }
+        return new String(output.toByteArray(), StandardCharsets.UTF_8);
+    }
 
     private JSObject status() {
         LocalAiServer.attachContext(getContext());
@@ -66,7 +94,7 @@ public class LocalAiServerPlugin extends Plugin {
 
     /**
      * 原生 HTTP POST（供 MCP 客户端用）：WebView 的 https 页面直连 http 回环端点会被混合内容拦截，
-     * 故由原生侧发请求；回环与 https 均可达。响应体上限 2MB，超出截断。
+     * 故由原生侧发请求；回环与 https 均可达。响应体超过 2MB 直接停止读取并报错。
      */
     @PluginMethod
     public void httpPost(PluginCall call) {
@@ -80,7 +108,9 @@ public class LocalAiServerPlugin extends Plugin {
                 connection.setRequestMethod("POST");
                 connection.setDoOutput(true);
                 connection.setConnectTimeout(15_000);
-                connection.setReadTimeout(60_000);
+                // 对话类 MCP 工具（如电脑端 WorkBuddy 的 chat）可能整段生成几十秒到数分钟，
+                // 读超时放宽到 5 分钟；普通工具调用仍受 JS 层各自超时约束。
+                connection.setReadTimeout(300_000);
                 connection.setInstanceFollowRedirects(false);
                 if (headers != null) {
                     Iterator<String> keys = headers.keys();
@@ -93,13 +123,10 @@ public class LocalAiServerPlugin extends Plugin {
                     output.write(body.getBytes(StandardCharsets.UTF_8));
                 }
                 int status = connection.getResponseCode();
-                String responseBody = LocalAiServer.readAll(
+                String responseBody = readLimitedBody(
                         status >= 200 && status < 300
                                 ? connection.getInputStream()
                                 : connection.getErrorStream());
-                if (responseBody.length() > 2_000_000) {
-                    responseBody = responseBody.substring(0, 2_000_000);
-                }
                 JSObject result = new JSObject();
                 result.put("status", status);
                 result.put("body", responseBody);
@@ -123,8 +150,8 @@ public class LocalAiServerPlugin extends Plugin {
     }
 
     /**
-     * 把工作区文件（如 PDF/EPUB/HTML）以一次性下载链接投递到 KY 收件箱：
-     * KY 拉取收件箱条目后按 content 里的 URL 下载并打开。二进制不经过收件箱条目本身。
+     * 把工作区文件（如 PDF/EPUB/HTML）以下载链接投递到 KY 收件箱：
+     * KY 拉取收件箱条目后按 content 里的 URL 下载并打开，24 小时内可重复下载，条目 ACK 后链接失效。
      */
     @PluginMethod
     public void pushFileToKyInbox(PluginCall call) {
@@ -149,6 +176,7 @@ public class LocalAiServerPlugin extends Plugin {
                     .put("content", url)
                     .put("ext", ext)
                     .put("size", file.length())
+                    .put("fileToken", token)
                     .put("src", "vc-assistant");
             int count = LocalAiServer.addInboxItem(item);
             JSObject result = new JSObject();
@@ -188,9 +216,13 @@ public class LocalAiServerPlugin extends Plugin {
     /** 取走 MCP 通道（/mcp 的 ky_import_bundle 工具）排队的导入包并清空队列。 */
     @PluginMethod
     public void consumeMcpImports(PluginCall call) {
-        JSObject result = new JSObject();
-        result.put("payloads", LocalAiServer.drainPendingImports());
-        call.resolve(result);
+        try {
+            JSObject result = new JSObject();
+            result.put("payloads", LocalAiServer.drainPendingImports());
+            call.resolve(result);
+        } catch (Exception error) {
+            call.reject("读取导入队列失败: " + error.getMessage());
+        }
     }
 
     /**
@@ -205,6 +237,14 @@ public class LocalAiServerPlugin extends Plugin {
             item.put("title", call.getString("title", ""));
             item.put("content", call.getString("content", ""));
             item.put("src", "vc-assistant");
+            String conversationId = call.getString("conversationId", "");
+            String sessionTitle = call.getString("sessionTitle", "");
+            if (conversationId != null && !conversationId.isEmpty()) {
+                item.put("conversationId", conversationId);
+            }
+            if (sessionTitle != null && !sessionTitle.isEmpty()) {
+                item.put("sessionTitle", sessionTitle);
+            }
             int count = LocalAiServer.addInboxItem(item);
             JSObject result = new JSObject();
             result.put("ok", true);

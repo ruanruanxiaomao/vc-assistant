@@ -13,7 +13,12 @@ import { sendToKyInbox } from '../../services/bridge/localAiServer.js'
 import { describeReply } from '../../services/chat/describe.js'
 import { formatTokens } from '../../utils/format.js'
 import { canContinueReply } from '../../services/chat/reply.js'
-import { continueReply, forkSession, regenerateReply } from '../../services/chat/store.js'
+import {
+  continueReply,
+  forkSession,
+  regenerateReply,
+  useChatStore,
+} from '../../services/chat/store.js'
 import { parsePreferenceOptions, stripPreferenceOptions } from '../../services/preferenceOptions.js'
 import { showToast } from '../base/toastState.js'
 import { stopReadAloud } from '../../services/speech/readAloud.js'
@@ -29,6 +34,7 @@ import { ReadAloudButton } from './ReadAloudButton.js'
 import { WorkspaceArtifacts } from './WorkspaceArtifacts.js'
 import { FileChanges } from './FileChanges.js'
 import { CopyButton } from './CopyButton.js'
+import { ExpertResourcesCard } from './ExpertResourcesCard.js'
 import { KnowledgeSources } from './KnowledgeSources.js'
 import { PreferenceOptionsCard } from './PreferenceOptionsCard.js'
 import { ReplyArea } from './ReplyArea.js'
@@ -70,6 +76,9 @@ export const AssistantMessage = memo(function AssistantMessage({
   const showThinking = useSettings((state) => state.showThinking)
   const memoryMode = useSettings((state) => state.memoryMode)
   const clawdMode = useClawd((state) => state.mode)
+  const sessionTitle = useChatStore(
+    (state) => state.sessions.find((item) => item.id === sessionId)?.title
+  )
   const thinkingLevel = message.thinkingLevel ?? (message.thinking ? 'medium' : 'off')
   const thinkingVisible = showThinking && thinkingLevel !== 'off'
   const view = useReplyView(message, streaming, thinkingVisible)
@@ -121,9 +130,15 @@ export const AssistantMessage = memo(function AssistantMessage({
         .map((line) => line.trim())
         .find((line) => line.length > 0)
         ?.slice(0, 40) || 'AI 生成内容'
-    void sendToKyInbox(title, copyText)
+    void sendToKyInbox(
+      title,
+      copyText,
+      ephemeral ? undefined : { conversationId: sessionId, sessionTitle }
+    )
       .then(() => showToast('已发送到 KY，在 KY 的「AI 导入」里选择板块'))
-      .catch(() => showToast('发送失败：请先在 KY 里打开 vc-assistant 连接器'))
+      .catch((error: unknown) =>
+        showToast(`发送失败：${error instanceof Error ? error.message : 'VC 本地连接器未就绪'}`)
+      )
   }
   return (
     <div
@@ -163,6 +178,7 @@ export const AssistantMessage = memo(function AssistantMessage({
             cacheKey={message.id}
             disableLink={false}
             sources={view.sources}
+            marginToc
           />
         ) : null}
         {!refused ? (
@@ -173,6 +189,9 @@ export const AssistantMessage = memo(function AssistantMessage({
             text={responseText}
             excludePaths={message.knowledgeCitations?.map((citation) => citation.path)}
           />
+        ) : null}
+        {!refused && !streaming && message.expertResources ? (
+          <ExpertResourcesCard sessionId={sessionId} message={message} />
         ) : null}
         {!refused ? <FileChanges sessionId={sessionId} message={message} /> : null}
         {preferencePrompt ? (

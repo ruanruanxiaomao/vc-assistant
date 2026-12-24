@@ -10,6 +10,7 @@ import {
 } from '../../services/voiceNotes/index.js'
 import { useSettings } from '../../services/settings.js'
 import { copyText } from '../../utils/clipboard.js'
+import { sendToKyInbox } from '../../services/bridge/localAiServer.js'
 import { voiceNotesText } from './text.js'
 import styles from './VoiceNotesPanel.module.css'
 
@@ -31,6 +32,7 @@ export const VoiceNoteViewerModal = ({
   const [content, setContent] = useState('')
   const [loading, setLoading] = useState(true)
   const [opening, setOpening] = useState(false)
+  const [sendingKy, setSendingKy] = useState(false)
   const [error, setError] = useState('')
   const [reloadKey, setReloadKey] = useState(0)
 
@@ -82,6 +84,21 @@ export const VoiceNoteViewerModal = ({
     }
   }
 
+  const sendToKy = async () => {
+    if (sendingKy || !content.trim()) {
+      return
+    }
+    setSendingKy(true)
+    try {
+      await sendToKyInbox(entry.name, content)
+      showToast(t.sentKy)
+    } catch (reason) {
+      showToast(`${t.sendKyFailed}：${errorText(reason)}`)
+    } finally {
+      setSendingKy(false)
+    }
+  }
+
   return (
     <Modal
       title={entry.name}
@@ -98,6 +115,14 @@ export const VoiceNoteViewerModal = ({
             onClick={() => void copy()}
           >
             {t.copy}
+          </Button>
+          <Button
+            variant="outlined"
+            size="m"
+            disabled={loading || sendingKy || !content.trim()}
+            onClick={() => void sendToKy()}
+          >
+            {sendingKy ? t.sendingKy : t.sendKy}
           </Button>
           <Button
             variant="outlined"

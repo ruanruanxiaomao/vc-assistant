@@ -18,6 +18,7 @@ import {
   type VoiceReminderPreview,
 } from '../../services/voiceNotes/index.js'
 import { useSettings } from '../../services/settings.js'
+import { sendToKyInbox } from '../../services/bridge/localAiServer.js'
 import { ReminderPreviewModal } from './ReminderPreviewModal.js'
 import { formatVoiceNoteDate, voiceNotesText } from './text.js'
 import { VoiceNoteViewerModal } from './VoiceNoteViewerModal.js'
@@ -32,6 +33,7 @@ export const VoiceNotesPanel = ({ className }: { className?: string }) => {
   const t = voiceNotesText[locale]
   const [draft, setDraft] = useState('')
   const [saving, setSaving] = useState(false)
+  const [sendingKy, setSendingKy] = useState(false)
   const [notes, setNotes] = useState<VoiceNoteEntry[]>([])
   const [loadingNotes, setLoadingNotes] = useState(false)
   const [notesError, setNotesError] = useState('')
@@ -98,6 +100,23 @@ export const VoiceNotesPanel = ({ className }: { className?: string }) => {
     } finally {
       savingRef.current = false
       setSaving(false)
+    }
+  }
+
+  const sendDraftToKy = async () => {
+    const content = draft.trim()
+    if (!content || sendingKy || voiceBusy) {
+      return
+    }
+    setSendingKy(true)
+    try {
+      const firstLine = content.split('\n').map((line) => line.trim()).find(Boolean) ?? ''
+      await sendToKyInbox(firstLine.slice(0, 40) || t.title, content)
+      showToast(t.sentKy)
+    } catch (error) {
+      showToast(`${t.sendKyFailed}：${errorText(error)}`)
+    } finally {
+      setSendingKy(false)
     }
   }
 
@@ -218,6 +237,13 @@ export const VoiceNotesPanel = ({ className }: { className?: string }) => {
         <div className={styles.editorFooter}>
           <span className={styles.characterCount}>{t.characterCount(draft.length)}</span>
           <div className={styles.editorActions}>
+            <Button
+              variant="outlined"
+              disabled={!hasDraft || voiceBusy || sendingKy}
+              onClick={() => void sendDraftToKy()}
+            >
+              {sendingKy ? t.sendingKy : t.sendKy}
+            </Button>
             <Button
               variant="outlined"
               disabled={!hasDraft || voiceBusy || saving}

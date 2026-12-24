@@ -13,13 +13,19 @@ type LocalAiServerPlugin = {
   start(options?: { port?: number }): Promise<LocalAiStatus>
   stop(): Promise<void>
   status(): Promise<LocalAiStatus>
-  inbox(options: { type: string; title: string; content: string }): Promise<{
+  inbox(options: {
+    type: string
+    title: string
+    content: string
+    conversationId?: string
+    sessionTitle?: string
+  }): Promise<{
     ok: boolean
     count: number
   }>
   /** 取走 MCP 通道（/mcp 的 ky_import_bundle）排队的导入包 JSON 原文并清空队列。 */
   consumeMcpImports(): Promise<{ payloads: string[] }>
-  /** 把工作区文件以一次性下载链接投递到 KY 收件箱（PDF/EPUB/HTML 等二进制走链接由 KY 拉取）。 */
+  /** 把工作区文件以限时下载链接（24 小时，ACK 后提前失效）投递到 KY 收件箱。 */
   pushFileToKyInbox(options: {
     path: string
   }): Promise<{ ok: boolean; count: number; name: string; url: string }>
@@ -83,15 +89,38 @@ export const startLocalAiServer = async (): Promise<void> => {
  * 把一条生成结果投递到 KY 收件箱；KY 侧「AI 导入」再选择存成文章 / 作文 / 题库 / 笔记。
  * 需要连接器已在运行（见 startLocalAiServer）。
  */
-export const sendToKyInbox = async (title: string, content: string): Promise<number> => {
+export const sendToKyInbox = async (
+  title: string,
+  content: string,
+  meta?: { conversationId?: string; sessionTitle?: string }
+): Promise<number> => {
   if (!Capacitor.isPluginAvailable('LocalAiServer')) {
     throw new Error('连接器不可用')
   }
-  const result = await LocalAiServer.inbox({ type: 'note', title, content })
+  const result = await LocalAiServer.inbox({
+    type: 'note',
+    title,
+    content,
+    ...(meta?.conversationId ? { conversationId: meta.conversationId } : {}),
+    ...(meta?.sessionTitle ? { sessionTitle: meta.sessionTitle } : {}),
+  })
   return result.count
 }
 
-/** 把工作区文件投递到 KY 收件箱（条目带回环下载链接，30 分钟内有效）。 */
+/** 投递结构化 JSON（如 ky-next/import/v1 错题包）到 KY 收件箱，KY 按 spec/module 落入对应模块。 */
+export const sendJsonToKyInbox = async (title: string, payload: unknown): Promise<number> => {
+  if (!Capacitor.isPluginAvailable('LocalAiServer')) {
+    throw new Error('连接器不可用')
+  }
+  const content = JSON.stringify(payload)
+  if (!content) {
+    throw new Error('JSON 内容为空')
+  }
+  const result = await LocalAiServer.inbox({ type: 'json', title, content })
+  return result.count
+}
+
+/** 把工作区文件投递到 KY 收件箱（条目带回环下载链接，24 小时内有效，ACK 后提前失效）。 */
 export const pushFileToKyInbox = async (
   path: string
 ): Promise<{ count: number; name: string; url: string }> => {
