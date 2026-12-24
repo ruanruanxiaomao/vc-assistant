@@ -183,6 +183,46 @@ export const getFlashcardsSnapshot = (): FlashcardsSnapshot => {
   return snapshot
 }
 
+/** 校验外部 JSON（ISO 日期字符串会被还原为 Date）；卡片结构非法时返回 null 而不是静默清空。 */
+export const parseFlashcardsSnapshot = (value: unknown): FlashcardsSnapshot | null => {
+  const revived = reviveDates(value)
+  if (!isRecord(revived) || !Array.isArray(revived.cards)) {
+    return null
+  }
+  if (revived.version !== undefined && revived.version !== STORAGE_VERSION) {
+    return null
+  }
+  const rawLogs = revived.reviewLogs === undefined ? [] : revived.reviewLogs
+  if (!Array.isArray(rawLogs)) {
+    return null
+  }
+  const cards: Flashcard[] = []
+  const cardIds = new Set<string>()
+  for (const item of revived.cards) {
+    if (!isFlashcard(item)) {
+      return null
+    }
+    if (!cardIds.has(item.id)) {
+      cards.push(item)
+      cardIds.add(item.id)
+    }
+  }
+  for (const item of rawLogs) {
+    if (!isReviewLog(item)) {
+      return null
+    }
+  }
+  const reviewLogs = rawLogs.filter(
+    (item): item is FlashcardReviewLog => isReviewLog(item) && cardIds.has(item.cardId)
+  )
+  return { cards, reviewLogs }
+}
+
+/** 全量快照恢复：整体替换闪卡与复习记录并通知订阅者。 */
+export const replaceFlashcardsSnapshot = (next: FlashcardsSnapshot): void => {
+  commit({ cards: next.cards, reviewLogs: next.reviewLogs })
+}
+
 export const getFlashcardsServerSnapshot = (): FlashcardsSnapshot => EMPTY_SNAPSHOT
 
 export const subscribeFlashcards = (listener: () => void): (() => void) => {

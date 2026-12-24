@@ -4,6 +4,7 @@ import { requestUserAnswer } from './askUser.js'
 import { revertFileChange } from '../agent/tools.js'
 import type { AgentTodoItem } from '../agent/todo.js'
 import { clearDraft } from './drafts.js'
+import { deletePendingExpertResourcesForSession } from '../expert/resources.js'
 import { clearMessageQueue, clearSteering } from './messageQueue.js'
 import { DRAFT_SESSION_KEY, useSkillSelection } from '../skills/selection.js'
 import { getVisibleMessages } from './branches.js'
@@ -145,6 +146,24 @@ export const setReplyPreferenceChoice = (
         ? { ...item, preferenceChoice: choice }
         : item
     ),
+  }))
+  persist(sessionId)
+}
+
+/** 记录专家模式生成资料的保留/删除选择，并持久化到会话。 */
+export const setReplyExpertDisposition = (
+  sessionId: string,
+  messageId: string,
+  disposition: NonNullable<AssistantMessage['expertResourcesDisposition']>
+) => {
+  updateSession(sessionId, (session) => ({
+    ...session,
+    messages: session.messages.map((item) =>
+      item.id === messageId && item.role === 'assistant'
+        ? { ...item, expertResourcesDisposition: disposition }
+        : item
+    ),
+    updatedAt: Date.now(),
   }))
   persist(sessionId)
 }
@@ -392,7 +411,17 @@ const removeSessionData = async (id: string): Promise<boolean> => {
     clearMessageQueue(id)
     clearSteering(id)
     immediateDrafts.delete(id)
+    const sessionBeforeDelete = getSession(id) ?? (await db.loadSession(id))
     await db.deleteSession(id)
+    if (sessionBeforeDelete) {
+      let remainingSessions: Session[]
+      try {
+        remainingSessions = await db.loadAllSessions()
+      } catch {
+        remainingSessions = Object.values(get().sessionCache).filter((session) => session.id !== id)
+      }
+      await deletePendingExpertResourcesForSession(sessionBeforeDelete, remainingSessions)
+    }
     invalidateConversationHistoryIndex(id)
     if (epoch !== historyEpoch) {
       return true

@@ -28,6 +28,10 @@ type FileAccessPlugin = {
   >
   getAllFilesStatus(): Promise<{ granted: boolean }>
   requestAllFilesAccess(): Promise<{ granted: boolean }>
+  analyzePhoneStorage(options?: {
+    maxEntries?: number
+    timeoutMs?: number
+  }): Promise<PhoneStorageOverview>
   listPhonePath(options: { path: string }): Promise<PhoneListResult>
   readPhoneText(options: { path: string; offset?: number }): Promise<PhoneReadResult>
   writePhoneText(options: {
@@ -131,6 +135,27 @@ export type PhonePathEntry = {
   size: number
   modifiedAt: number
   mimeType: string
+}
+
+export type PhoneStorageOverview = {
+  totalBytes: number
+  fileCount: number
+  entries: number
+  truncated: boolean
+  sensitiveCount: number
+  topFolders: Array<{
+    name: string
+    path: string
+    totalBytes: number
+    fileCount: number
+  }>
+  largeFiles: Array<{
+    path: string
+    name: string
+    size: number
+    modifiedAt: number
+    mimeType: string
+  }>
 }
 
 export type PhoneListResult = {
@@ -285,6 +310,11 @@ export const requestAllFilesAccess = async (): Promise<boolean> => {
 
 export const listPhonePath = (path: string): Promise<PhoneListResult> =>
   callPhone(() => FileAccess.listPhonePath({ path }))
+
+export const analyzePhoneStorage = (
+  options: { maxEntries?: number; timeoutMs?: number } = {}
+): Promise<PhoneStorageOverview> =>
+  callPhone(() => FileAccess.analyzePhoneStorage(options))
 
 export const readPhoneText = (path: string, offset = 0): Promise<PhoneReadResult> =>
   callPhone(() => FileAccess.readPhoneText({ path, offset }))

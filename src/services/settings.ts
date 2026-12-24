@@ -5,7 +5,7 @@ import type { MemoryMode } from './memory/types.js'
 export type Locale = 'zh-CN' | 'en-US'
 
 /** 主题偏好；默认跟随系统 */
-export type ThemePreference = 'light' | 'dark' | 'ocean' | 'system'
+export type ThemePreference = 'light' | 'dark' | 'system'
 
 export type FontSize = 'small' | 'medium' | 'large' | 'xlarge'
 export type ThinkingLevel = 'off' | 'low' | 'medium' | 'high'
@@ -54,6 +54,13 @@ export type ModelProfile = {
 /** 语音 Provider。local 为本地开源引擎预留接口，接入前会给出明确提示。 */
 export type SpeechProviderId = 'deepseek' | 'openai-compatible' | 'local'
 
+/** AI 能力档位：硬上限，低档位禁止的工具不能被单工具策略放开。 */
+export type CapabilityProfile = 'readonly' | 'workspace' | 'full'
+
+/** 单工具策略：未配置时沿用原有确认行为；deny 始终优先于档位。 */
+export type ToolPolicy = 'auto' | 'ask' | 'deny'
+export type ToolPolicyOverrides = Record<string, ToolPolicy>
+
 /** 一个 MCP（Model Context Protocol）外部工具服务器配置：Streamable HTTP 端点。 */
 export type McpServerConfig = {
   id: string
@@ -66,8 +73,15 @@ export type McpServerConfig = {
   disabledTools?: string[]
 }
 
+/** 选作当前对话模型的 MCP 服务器模型（通过服务器的 list_models 工具发现）。 */
+export type McpModelSelection = {
+  serverId: string
+  modelId: string
+  modelName: string
+}
+
 /** 本机设置，存 localStorage：模型、语音、API Key、语言、主题、位置与界面偏好。 */
-type Settings = {
+export type Settings = {
   modelProfiles: ModelProfile[]
   activeModelId: string
   apiKey: string | null
@@ -83,7 +97,12 @@ type Settings = {
   contextRecentTurns: number
   voiceApiKey: string | null
   searchApiKey: string | null
+  tavilyApiKey: string | null
+  braveSearchApiKey: string | null
+  searxngUrl: string
   agentMode: boolean
+  capabilityProfile: CapabilityProfile
+  toolPolicyOverrides: ToolPolicyOverrides
   agentMaxRounds: number
   confirmAgentWrites: boolean
   confirmAgentGenerate: boolean
@@ -115,11 +134,13 @@ type Settings = {
   location: UserLocation | null
   thinkingLevel: ThinkingLevel
   search: boolean
-  deepResearch: boolean
+  expertMode: boolean
   siderCollapsed: boolean
   mcpServers: McpServerConfig[]
   /** MCP 总开关：关闭后不发现也不注入任何 MCP 工具（省上下文）。 */
   mcpEnabled: boolean
+  /** 当前选作对话模型的 MCP 模型；为空时使用普通文本模型配置。 */
+  mcpModel: McpModelSelection | null
 }
 
 const KEYS = {
@@ -138,7 +159,12 @@ const KEYS = {
   contextRecentTurns: 'vc-assistant:context-recent-turns',
   voiceApiKey: 'vc-assistant:voice-api-key',
   searchApiKey: 'vc-assistant:search-api-key',
+  tavilyApiKey: 'vc-assistant:tavily-api-key',
+  braveSearchApiKey: 'vc-assistant:brave-search-api-key',
+  searxngUrl: 'vc-assistant:searxng-url',
   agentMode: 'vc-assistant:agent-mode',
+  capabilityProfile: 'vc-assistant:capability-profile',
+  toolPolicyOverrides: 'vc-assistant:tool-policy-overrides',
   agentMaxRounds: 'vc-assistant:agent-max-rounds',
   confirmAgentWrites: 'vc-assistant:confirm-agent-writes',
   confirmAgentGenerate: 'vc-assistant:confirm-agent-generate',
@@ -170,10 +196,11 @@ const KEYS = {
   browserControlEnabled: 'vc-assistant:browser-control-enabled',
   thinking: 'vc-assistant:thinking',
   search: 'vc-assistant:search',
-  deepResearch: 'vc-assistant:deep-research',
+  expertMode: 'vc-assistant:expert-mode',
   siderCollapsed: 'vc-assistant:sider-collapsed',
   mcpServers: 'vc-assistant:mcp-servers',
   mcpEnabled: 'vc-assistant:mcp-enabled',
+  mcpModel: 'vc-assistant:mcp-model',
 } as const
 
 const DEFAULT_API_BASE_URL = 'https://api.deepseek.com/v1'
@@ -340,6 +367,41 @@ export const normalizeAgentMaxRounds = (value: number) => {
 
 const initialAgentMaxRounds = () => normalizeAgentMaxRounds(Number(read(KEYS.agentMaxRounds) ?? 6))
 
+const initialCapabilityProfile = (): CapabilityProfile => {
+  const saved = read(KEYS.capabilityProfile)
+  if (saved === 'readonly' || saved === 'workspace' || saved === 'full') {
+    return saved
+  }
+  // 旧版本没有档位：已有系统/Shizuku/无障碍权限的升级用户保留完整能力，其余留在工作区创作。
+  return ['systemAccessEnabled', 'systemShellEnabled', 'systemAutomationEnabled'].some(
+    (key) => read(KEYS[key as keyof typeof KEYS]) === 'true'
+  )
+    ? 'full'
+    : 'workspace'
+}
+
+const initialToolPolicyOverrides = (): ToolPolicyOverrides => {
+  try {
+    const parsed: unknown = JSON.parse(read(KEYS.toolPolicyOverrides) ?? '{}')
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      return {}
+    }
+    const overrides: ToolPolicyOverrides = {}
+    for (const [name, policy] of Object.entries(parsed as Record<string, unknown>)) {
+      if (
+        name &&
+        name.length <= 100 &&
+        (policy === 'auto' || policy === 'ask' || policy === 'deny')
+      ) {
+        overrides[name] = policy
+      }
+    }
+    return overrides
+  } catch {
+    return {}
+  }
+}
+
 export const normalizeCompactionThreshold = (value: number) =>
   Number.isFinite(value) ? Math.min(90, Math.max(50, Math.round(value))) : 75
 
@@ -474,6 +536,24 @@ const initialMcpServers = (): McpServerConfig[] => {
   }
 }
 
+const initialMcpModel = (): McpModelSelection | null => {
+  try {
+    const parsed: unknown = JSON.parse(read(KEYS.mcpModel) ?? 'null')
+    if (
+      typeof parsed === 'object' &&
+      parsed !== null &&
+      typeof (parsed as McpModelSelection).serverId === 'string' &&
+      typeof (parsed as McpModelSelection).modelId === 'string' &&
+      typeof (parsed as McpModelSelection).modelName === 'string'
+    ) {
+      return parsed as McpModelSelection
+    }
+  } catch {
+    // 配置损坏时按未选择处理
+  }
+  return null
+}
+
 const initialActiveModelId = (profiles: ModelProfile[]) => {
   const saved = read(KEYS.activeModelId)
   return saved && profiles.some((profile) => profile.id === saved) ? saved : profiles[0].id
@@ -511,7 +591,12 @@ export const useSettings = create<Settings>(() => {
     contextRecentTurns: initialRecentTurns(),
     voiceApiKey: read(KEYS.voiceApiKey),
     searchApiKey: read(KEYS.searchApiKey),
+    tavilyApiKey: read(KEYS.tavilyApiKey),
+    braveSearchApiKey: read(KEYS.braveSearchApiKey),
+    searxngUrl: read(KEYS.searxngUrl) ?? '',
     agentMode: read(KEYS.agentMode) !== 'false',
+    capabilityProfile: initialCapabilityProfile(),
+    toolPolicyOverrides: initialToolPolicyOverrides(),
     agentMaxRounds: initialAgentMaxRounds(),
     confirmAgentWrites: read(KEYS.confirmAgentWrites) !== 'false',
     confirmAgentGenerate: read(KEYS.confirmAgentGenerate) === 'true',
@@ -543,10 +628,12 @@ export const useSettings = create<Settings>(() => {
     browserControlEnabled: read(KEYS.browserControlEnabled) === 'true',
     thinkingLevel: initialThinkingLevel(),
     search: read(KEYS.search) === 'true',
-    deepResearch: read(KEYS.deepResearch) === 'true',
+    // 兼容旧版“深度研究”开关，升级后自动视为专家模式。
+    expertMode: (read(KEYS.expertMode) ?? read('vc-assistant:deep-research')) === 'true',
     siderCollapsed: read(KEYS.siderCollapsed) === 'true',
     mcpServers: initialMcpServers(),
     mcpEnabled: read(KEYS.mcpEnabled) !== 'false',
+    mcpModel: initialMcpModel(),
   }
 })
 
@@ -817,7 +904,28 @@ export const setVoiceApiKey = makeSetter(KEYS.voiceApiKey, 'voiceApiKey', (value
 
 export const setSearchApiKey = makeSetter(KEYS.searchApiKey, 'searchApiKey', (value) => value)
 
+export const setTavilyApiKey = makeSetter(KEYS.tavilyApiKey, 'tavilyApiKey', (value) => value)
+
+export const setBraveSearchApiKey = makeSetter(
+  KEYS.braveSearchApiKey,
+  'braveSearchApiKey',
+  (value) => value
+)
+
+export const setSearxngUrl = makeSetter(KEYS.searxngUrl, 'searxngUrl')
+
 export const setAgentMode = makeSetter(KEYS.agentMode, 'agentMode')
+
+export const setCapabilityProfile = makeSetter(
+  KEYS.capabilityProfile,
+  'capabilityProfile'
+)
+
+export const setToolPolicyOverrides = makeSetter(
+  KEYS.toolPolicyOverrides,
+  'toolPolicyOverrides',
+  (value) => JSON.stringify(value)
+)
 
 export const setConfirmAgentWrites = makeSetter(KEYS.confirmAgentWrites, 'confirmAgentWrites')
 
@@ -858,10 +966,113 @@ export const thinkingLevelPrompt = (level: ThinkingLevel) => {
 
 export const setSearch = makeSetter(KEYS.search, 'search')
 
-export const setDeepResearch = makeSetter(KEYS.deepResearch, 'deepResearch')
+export const setExpertMode = makeSetter(KEYS.expertMode, 'expertMode')
 
 export const setSiderCollapsed = makeSetter(KEYS.siderCollapsed, 'siderCollapsed')
 export const setMcpServers = makeSetter(KEYS.mcpServers, 'mcpServers', (value) =>
   JSON.stringify(value)
 )
 export const setMcpEnabled = makeSetter(KEYS.mcpEnabled, 'mcpEnabled')
+export const setMcpModel = makeSetter(KEYS.mcpModel, 'mcpModel', (value) =>
+  value ? JSON.stringify(value) : null
+)
+
+/**
+ * 全量快照恢复：写入非敏感设置到 localStorage 并更新内存状态。
+ * 调用方必须先用当前设置合并好 apiKey / voiceApiKey / searchApiKey / tavilyApiKey / braveSearchApiKey /
+ * modelProfiles[].apiKey / mcpServers[].token；apiKey 跟随当前档案（已是本机保留的密钥），
+ * 语音/搜索等独立保存的 Key localStorage 项不在此处覆盖。
+ * localStorage 写入失败时回滚已写项并抛错，避免只恢复一半设置。
+ */
+export const saveRestoredSettings = (next: Settings): void => {
+  const entries: Array<[string, string | null]> = [
+    [KEYS.modelProfiles, JSON.stringify(next.modelProfiles)],
+    [KEYS.activeModelId, next.activeModelId],
+    [KEYS.apiKey, next.apiKey],
+    [KEYS.apiBaseUrl, next.apiBaseUrl],
+    [KEYS.apiModel, next.apiModel],
+    [KEYS.apiProtocol, next.apiProtocol],
+    [KEYS.systemPrompt, next.systemPrompt],
+    [KEYS.voiceSystemPrompt, next.voiceSystemPrompt],
+    [KEYS.showThinking, String(next.showThinking)],
+    [KEYS.contextLimit, String(next.contextLimit)],
+    [KEYS.contextStrategy, next.contextStrategy],
+    [KEYS.contextCompactionThreshold, String(next.contextCompactionThreshold)],
+    [KEYS.contextRecentTurns, String(next.contextRecentTurns)],
+    [KEYS.searxngUrl, next.searxngUrl],
+    [KEYS.agentMode, String(next.agentMode)],
+    [KEYS.capabilityProfile, next.capabilityProfile],
+    [KEYS.toolPolicyOverrides, JSON.stringify(next.toolPolicyOverrides)],
+    [KEYS.agentMaxRounds, String(next.agentMaxRounds)],
+    [KEYS.confirmAgentWrites, String(next.confirmAgentWrites)],
+    [KEYS.confirmAgentGenerate, String(next.confirmAgentGenerate)],
+    [KEYS.asrProvider, next.asrProvider],
+    [KEYS.asrBaseUrl, next.asrBaseUrl],
+    [KEYS.asrModel, next.asrModel],
+    [KEYS.ttsProvider, next.ttsProvider],
+    [KEYS.ttsBaseUrl, next.ttsBaseUrl],
+    [KEYS.ttsModel, next.ttsModel],
+    [KEYS.ttsVoice, next.ttsVoice],
+    [KEYS.ttsSpeed, String(next.ttsSpeed)],
+    [KEYS.autoReadAloud, String(next.autoReadAloud)],
+    [KEYS.locale, next.locale],
+    [KEYS.location, next.location ? JSON.stringify(next.location) : null],
+    [KEYS.themePreference, next.themePreference],
+    [KEYS.fontSize, next.fontSize],
+    [KEYS.userProfile, JSON.stringify(next.userProfile)],
+    [KEYS.memoryMode, next.memoryMode],
+    [KEYS.skillsEnabled, String(next.skillsEnabled)],
+    [KEYS.systemAccessEnabled, String(next.systemAccessEnabled)],
+    [KEYS.systemAppsEnabled, String(next.systemAppsEnabled)],
+    [KEYS.systemFilesEnabled, String(next.systemFilesEnabled)],
+    [KEYS.systemPhoneFilesEnabled, String(next.systemPhoneFilesEnabled)],
+    [KEYS.systemShellEnabled, String(next.systemShellEnabled)],
+    [KEYS.systemAutomationEnabled, String(next.systemAutomationEnabled)],
+    [KEYS.screenVisionEnabled, String(next.screenVisionEnabled)],
+    [KEYS.screenVisionProfileId, next.screenVisionProfileId],
+    [KEYS.webDownloadsEnabled, String(next.webDownloadsEnabled)],
+    [KEYS.browserControlEnabled, String(next.browserControlEnabled)],
+    [KEYS.thinking, next.thinkingLevel],
+    [KEYS.search, String(next.search)],
+    [KEYS.expertMode, String(next.expertMode)],
+    [KEYS.siderCollapsed, String(next.siderCollapsed)],
+    [KEYS.mcpServers, JSON.stringify(next.mcpServers)],
+    [KEYS.mcpEnabled, String(next.mcpEnabled)],
+    [KEYS.mcpModel, next.mcpModel ? JSON.stringify(next.mcpModel) : null],
+  ]
+  const previous = new Map<string, string | null>()
+  try {
+    for (const [key] of entries) {
+      previous.set(key, localStorage.getItem(key))
+    }
+    for (const [key, value] of entries) {
+      if (value === null) {
+        localStorage.removeItem(key)
+      } else {
+        localStorage.setItem(key, value)
+      }
+    }
+  } catch (error) {
+    for (const [key, value] of previous) {
+      try {
+        if (value === null) {
+          localStorage.removeItem(key)
+        } else {
+          localStorage.setItem(key, value)
+        }
+      } catch {
+        // 回滚已写字段尽力而为，原始写入错误继续抛出。
+      }
+    }
+    throw new Error('恢复设置写入本地存储失败，已撤销本次写入', { cause: error })
+  }
+  useSettings.setState(next)
+}
+
+/** 移除某个 MCP 服务器时，顺带清掉指向它的模型选择。 */
+export const clearMcpModelForServer = (serverId: string) => {
+  const current = useSettings.getState().mcpModel
+  if (current && current.serverId === serverId) {
+    setMcpModel(null)
+  }
+}

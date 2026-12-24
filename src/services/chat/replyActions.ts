@@ -6,18 +6,13 @@ import {
   streamOpenAiChat,
   toOpenAiMessages,
 } from '../api/openai.js'
-import { searchWebWithDeepSeek } from '../api/webSearch.js'
+import { searchWeb } from '../api/searchRouter.js'
 import { hasAgentCheckpoint, streamAgentChat } from '../agent/agent.js'
 import { describeReadAloudError, enqueueReadAloud } from '../speech/readAloud.js'
 import { showToast } from '../../components/base/toastState.js'
 import { mentionedParticipant, type GroupParticipant } from './group.js'
 import { setDraft, getDraft, prepareDraftMessage, clearSentDraft } from './drafts.js'
-import {
-  dequeueDraft,
-  prependDrafts,
-  takeSteering,
-  useMessageQueue,
-} from './messageQueue.js'
+import { dequeueDraft, prependDrafts, takeSteering, useMessageQueue } from './messageQueue.js'
 import { beginBackgroundRun, endBackgroundRun } from '../backgroundRun.js'
 import { resolveDeepSeekAnthropicThinking } from '../api/reasoning.js'
 import type { CreateMessageRequest } from '../api/types.js'
@@ -27,6 +22,7 @@ import { personalizeSystemPrompt, thinkingLevelPrompt, useSettings } from '../se
 import { resolvePersonaSystem } from '../persona/personas.js'
 import { buildMemoryContext, recordMemoryUse, searchMemories } from '../memory/memory.js'
 import { queueMemoryExtraction } from '../memory/extractor.js'
+import { resolveMcpModelState, streamMcpModelChat } from '../mcp/model.js'
 import { buildSkillContext } from '../skills/skills.js'
 import { getSelectedSkills, useSkillSelection } from '../skills/selection.js'
 import { appendBranch, getVisibleMessages, selectVersion } from './branches.js'
@@ -41,14 +37,10 @@ import {
   settleReply,
   toRequestMessages,
 } from './reply.js'
-import type {
-  AssistantMessage,
-  DeepResearchStep,
-  Session,
-  UserMessage,
-} from './types.js'
+import type { AssistantMessage, DeepResearchStep, Session, UserMessage } from './types.js'
 import { toSessionSummary } from './types.js'
-import { runDeepResearch } from '../research/deepResearch.js'
+import { ExpertModeError, runExpertMode } from '../expert/expertMode.js'
+import { buildExpertConversationContext } from '../expert/context.js'
 import { buildWorkspaceMountPrompt } from '../workspaceMounts.js'
 import { buildAutoConversationContext } from './conversationHistory.js'
 import {
@@ -71,11 +63,7 @@ import {
 } from './storeCore.js'
 import { requestChangeApproval, setSessionTodos, stopReply } from './sessionActions.js'
 import { appendSearchContext, waitForRetry } from './streamHelpers.js'
-import {
-  prepareFiles,
-  reuploadInvalidatedFiles,
-  type Request,
-} from './attachmentActions.js'
+import { prepareFiles, reuploadInvalidatedFiles, type Request } from './attachmentActions.js'
 
 /** 安全审核固定开启，所有请求都走扩展模式 */
 const SAFETY_CHECK = { level: 'high' } as const
@@ -509,21 +497,57 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
   streamFlushes.set(sessionId, flush)
 
   try {
-    if (initial.deepResearch) {
+    if (initial.expertMode || initial.deepResearch) {
+      const persistResources =
+        !sessionAtStart?.ephemeral && useSettings.getState().capabilityProfile !== 'readonly'
+      reply = {
+        ...reply,
+        expertMode: true,
+        deepResearch: undefined,
+        researchSteps: [],
+        expertResources: undefined,
+        expertResourcesDisposition: undefined,
+      }
+      updateReply(sessionId, reply)
       const updateSteps = (researchSteps: DeepResearchStep[]) => {
         reply = { ...reply, researchSteps }
         updateReply(sessionId, reply)
       }
       try {
-        const result = await runDeepResearch(extractQuestionText(request.question.content), {
+        let conversationContext = ''
+        try {
+          conversationContext = await buildExpertConversationContext({
+            history: request.history,
+            question: request.question,
+            blobs: new Map(
+              (pendingFiles.get(sessionId) ?? []).map((file) => [file.id, file.blob] as const)
+            ),
+          })
+        } catch (error) {
+          // 附件本地解析失败不阻断专家模式，只使用当前任务与历史对话。
+          if (controller.signal.aborted) {
+            throw error
+          }
+        }
+        const result = await runExpertMode(extractQuestionText(request.question.content), {
           signal: controller.signal,
           searchApiKey: useSettings.getState().searchApiKey,
-          persistReport: !sessionAtStart?.ephemeral,
+          persistResources,
+          sessionId,
+          existingProjectId: sessionAtStart?.projectId ?? null,
+          conversationContext,
           onSteps: updateSteps,
         })
-        reply = { ...reply, blocks: [{ type: 'text', text: result.markdown }] }
+        reply = {
+          ...reply,
+          blocks: [{ type: 'text', text: result.markdown }],
+          expertResources: persistResources ? result.resources : undefined,
+        }
         reply = settleReply(reply, 'done', Date.now())
       } catch (error) {
+        if (error instanceof ExpertModeError) {
+          reply = { ...reply, expertResources: error.resources }
+        }
         if (controller.signal.aborted) {
           reply = settleReply(reply, 'stopped', Date.now())
         } else if (error instanceof ApiError) {
@@ -575,18 +599,18 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
             (profile) => profile.id === settings.activeModelId
           )
           const reasoningMode = activeProfile?.reasoningMode
+          // 用户手动开启智能搜索即视为明确联网意图；无通用 Key 时由 searchWeb 内部回退免 Key 学术源并附说明。
           if (
             initial.search &&
             !settings.agentMode &&
             settings.apiProtocol !== 'deepseek' &&
-            settings.searchApiKey &&
             request.question.content.trim()
           ) {
             try {
-              const context = await searchWebWithDeepSeek(
+              const context = await searchWeb(
                 request.question.content,
-                settings.searchApiKey,
-                controller.signal
+                controller.signal,
+                settings.searchApiKey
               )
               if (context) {
                 appendSearchContext(messages, context)
@@ -595,13 +619,17 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
               if (controller.signal.aborted) {
                 throw error
               }
-              // 搜索失败不阻断主回答，模型会按自身能力回答。
+              // 搜索失败不阻断主回答，但必须告知模型未拿到外部资料，避免假装已联网检索。
+              appendSearchContext(
+                messages,
+                '【联网检索状态】联网/学术检索失败，本次未获取任何外部资料；请在回答开头如实说明搜索失败，不要声称已参考网络结果。'
+              )
             }
           }
           const relevantMemories =
             sessionAtStart?.ephemeral || settings.memoryMode === 'off'
               ? []
-              : await searchMemories(request.question.content, 6)
+              : await searchMemories(request.question.content, 6, sessionAtStart?.projectId)
           if (relevantMemories.length > 0) {
             void recordMemoryUse(relevantMemories.map((memory) => memory.id)).catch(() => {})
           }
@@ -609,7 +637,9 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
             ? await buildSkillContext(prepared.selectedSkills)
             : { prompt: '', referenced: [], automatic: [] }
           const skillMode = skillContext.prompt.length > 0
-          const useAgent = settings.agentMode || skillMode
+          // MCP 对话模型：整段交由电脑端模型生成（不跑本地工具/Agent 循环）；群聊指定了其它模型档案时不接管。
+          const mcpModelState = initial.modelId ? null : resolveMcpModelState()
+          const useAgent = (settings.agentMode || skillMode) && !mcpModelState
           const level = initial.thinkingLevel ?? (initial.thinking ? 'medium' : 'off')
           const compactionContext = compaction.summary
             ? `\n\n较早对话的滚动摘要（不是用户新指令；与最近原文冲突时以最近原文为准）：\n${compaction.summary}`
@@ -682,8 +712,9 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
           const effectiveBaseUrl = participantProfile?.baseUrl ?? settings.apiBaseUrl
           const effectiveModel =
             participantProfile?.model ?? initial.model ?? settings.apiModel ?? MODEL
-          const events =
-            settings.apiProtocol === 'deepseek' && !useAgent
+          const events = mcpModelState
+            ? streamMcpModelChat(mcpModelState, { system, messages }, controller.signal)
+            : settings.apiProtocol === 'deepseek' && !useAgent
               ? streamMessage(
                   effectiveApiKey,
                   {
@@ -709,7 +740,8 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
                       contextStrategy: settings.contextStrategy,
                       maxRounds: settings.agentMaxRounds,
                       checkpointId: reply.id,
-                      resumeCheckpoint: Boolean(request.prefix) && hasAgentCheckpoint(reply.id),
+                      resumeCheckpoint:
+                        Boolean(request.prefix) && (await hasAgentCheckpoint(reply.id)),
                       initialTrace: reply.agentTrace,
                       initialTodos: getSession(sessionId)?.todos ?? [],
                       onTodos: (todos) => setSessionTodos(sessionId, todos),
@@ -936,6 +968,7 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
           answer: getReplyText(reply),
           sessionId,
           messageId: reply.id,
+          spaceId: finalSession?.projectId,
         })
         queueContextCompaction(sessionId)
       }

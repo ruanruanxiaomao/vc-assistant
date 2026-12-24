@@ -17,7 +17,6 @@ const REQUIRED: Record<string, string[]> = {
   generate_pdf: ['path', 'title', 'content'],
   generate_document: ['format', 'path', 'title'],
   read_authorized_file: ['id'],
-  import_phone_file: ['uri'],
   read_phone_document: ['path'],
   phone_read_file: ['path'],
   phone_write_file: ['path', 'content'],
@@ -62,6 +61,7 @@ const REQUIRED: Record<string, string[]> = {
   add_mcp_server: ['name', 'url'],
   save_reading: ['title', 'content'],
   web_search: ['query'],
+  academic_search: ['query'],
   cancel_scheduled_task: ['id'],
 }
 
@@ -76,10 +76,10 @@ const NUMBERS: Record<string, Record<string, NumberRule>> = {
     offset: { min: 0, fallback: 0 },
   },
   list_authorized_files: { limit: { min: 1, max: 200, fallback: 50 } },
-  scan_phone_files: { limit: { min: 1, max: 200, fallback: 200 } },
   phone_read_file: { offset: { min: 0, fallback: 0 } },
   run_shell_command: { timeoutMs: { min: 1000, max: 60_000, fallback: 15_000 } },
   search_web_images: { limit: { min: 1, max: 20, fallback: 5 } },
+  academic_search: { limit: { min: 1, max: 20, fallback: 10 } },
   search_chat_history: { limit: { min: 1, max: 10, fallback: 5 } },
   list_installed_apps: { limit: { min: 1, max: 50, fallback: 20 } },
   download_web_resource: {
@@ -104,7 +104,8 @@ const NUMBERS: Record<string, Record<string, NumberRule>> = {
 
 const ENUMS: Record<string, Record<string, string[]>> = {
   generate_document: {
-    format: ['docx', 'xlsx', 'pptx', 'epub', 'pdf', 'csv', 'txt', 'md', 'html', 'json'],
+    format: ['docx', 'xlsx', 'pptx', 'epub', 'pdf', 'csv', 'txt', 'md', 'html', 'json', 'tex'],
+    style: ['default', 'academic'],
   },
   browser_snapshot: { mode: ['interactive', 'text', 'full'] },
   browser_act: {
@@ -119,12 +120,11 @@ const HINTS: Record<string, string> = {
   path: '工作区工具用相对路径（如 notes/a.html）；手机文件工具可用 /storage/emulated/0/... 绝对路径或相对存储根的路径（如 Download/a.txt）。',
   from: '请提供已存在的工作区相对路径。',
   to: '请提供新的工作区相对路径，不能覆盖已有文件。',
-  uri: '请使用 scan_phone_files 返回的完整 content:// URI。',
   id: '请使用 list_authorized_files / list_skills 返回的 id。',
   query: '请给出要搜索的关键词。',
   url: '请给出完整的 http:// 或 https:// 地址。',
   content: '请提供要写入或生成的正文内容。',
-  format: '可选格式：docx、xlsx、pptx、epub、pdf、csv、txt、md、html、json。',
+  format: '可选格式：docx、xlsx、pptx、epub、pdf、csv、txt、md、html、json、tex。',
 }
 
 const asString = (value: unknown) => {

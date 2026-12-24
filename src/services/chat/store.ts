@@ -1,6 +1,7 @@
 export {
   bindChatPersistence,
   initChat,
+  replaceFullSnapshotData,
   replaceHistory,
   retrySaveSessions,
   useChatStore,
@@ -14,6 +15,7 @@ export {
   renameSession,
   revertAgentFileChange,
   selectSession,
+  setReplyExpertDisposition,
   setReplyPreferenceChoice,
   setSessionAutoApproveWrites,
   setSessionProject,

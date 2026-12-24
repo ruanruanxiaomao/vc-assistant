@@ -1,6 +1,7 @@
 import { create } from 'zustand'
 import { createId } from '../../utils/id.js'
-import type { AssistantMessage, Session, SessionSummary } from './types.js'
+import type { AssistantMessage, Project, Session, SessionSummary } from './types.js'
+import type { MemoryEntry } from '../memory/types.js'
 import { useSettings } from '../settings.js'
 import type { Draft } from './drafts.js'
 import { clearAllDrafts } from './drafts.js'
@@ -8,6 +9,7 @@ import { clearAllMessageQueues } from './messageQueue.js'
 import { useSkillSelection } from '../skills/selection.js'
 import { invalidateConversationHistoryIndex } from './conversationHistory.js'
 import { createContextCompaction, shouldCompactSession } from './compaction.js'
+import { clearAgentCheckpointCache } from '../agent/checkpoints.js'
 import * as db from './db.js'
 import { getVisibleMessages, normalizeSession } from './branches.js'
 import { settleReply } from './reply.js'
@@ -256,14 +258,14 @@ export const bindChatPersistence = () => {
 
 /** 按当前设置创建回复；语音轮次记录 voice 标记，使用独立的语音提示词。 */
 export const createReply = (voice = false): AssistantMessage => {
-  const { thinkingLevel, search, deepResearch, apiModel } = useSettings.getState()
+  const { thinkingLevel, search, expertMode, apiModel } = useSettings.getState()
   return {
     id: createId(),
     role: 'assistant',
     createdAt: Date.now(),
     model: apiModel || MODEL,
     voice,
-    deepResearch: deepResearch || undefined,
+    expertMode: expertMode || undefined,
     thinking: thinkingLevel !== 'off',
     thinkingLevel,
     search,
@@ -390,11 +392,9 @@ export const waitForIdle = (sessionId?: string) =>
     })
   })
 
-/**
- * 替换历史对话：先写入暂存，成功后原子替换旧记录；写入为空即删除全部会话与附件。
- * 期间停止生成并禁止修改会话；失败时清除暂存，保留原有记录。
- */
-export const replaceHistory = async (write: () => Promise<void>): Promise<number> => {
+const runHistoryReplacement = async (
+  replace: () => Promise<SessionSummary[]>
+): Promise<number> => {
   if (get().importingHistory) {
     throw new Error('History replacement is already in progress')
   }
@@ -409,15 +409,7 @@ export const replaceHistory = async (write: () => Promise<void>): Promise<number
     initTask = undefined
     sessionLoads.clear()
     await waitForIdle()
-    await db.clearStaging()
-    let summaries: SessionSummary[]
-    try {
-      await write()
-      summaries = await db.commitStaging()
-    } catch (error) {
-      await db.clearStaging().catch(db.reportStorageError('clear unfinished history replacement'))
-      throw error
-    }
+    const summaries = await replace()
     sessionAccess.clear()
     unsavedSessions.clear()
     pendingFiles.clear()
@@ -437,6 +429,7 @@ export const replaceHistory = async (write: () => Promise<void>): Promise<number
     })
     return summaries.length
   } finally {
+    clearAgentCheckpointCache()
     set({ importingHistory: false })
     retrySaveSessions()
     const { activeId, ready } = get()
@@ -448,3 +441,38 @@ export const replaceHistory = async (write: () => Promise<void>): Promise<number
     }
   }
 }
+
+/**
+ * 替换历史对话：先写入暂存，成功后原子替换旧记录；写入为空即删除全部会话与附件。
+ * 期间停止生成并禁止修改会话；失败时清除暂存，保留原有记录。
+ */
+export const replaceHistory = (write: () => Promise<void>): Promise<number> =>
+  runHistoryReplacement(async () => {
+    await db.clearStaging()
+    try {
+      await write()
+      return await db.commitStaging()
+    } catch (error) {
+      await db.clearStaging().catch(db.reportStorageError('clear unfinished history replacement'))
+      throw error
+    }
+  })
+
+/**
+ * 全量快照恢复：在会话替换锁内原子替换会话/项目/记忆（保留 files 附件原件），再刷新本地其他存储。
+ */
+export const replaceFullSnapshotData = (input: {
+  sessions: Session[]
+  projects: Project[]
+  memories: MemoryEntry[]
+  applyLocalStores: () => Promise<void>
+}): Promise<number> =>
+  runHistoryReplacement(async () => {
+    const summaries = await db.replaceSessionsProjectsMemories(
+      input.sessions,
+      input.projects,
+      input.memories
+    )
+    await input.applyLocalStores()
+    return summaries
+  })

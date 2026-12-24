@@ -3,14 +3,12 @@ import { normalizeWorkspacePath } from '../../workspacePath.js'
 import {
   copyPhonePath,
   deletePhonePath,
-  importPhoneFile,
   importPhonePath,
   listPhonePath,
   mkdirPhonePath,
   movePhonePath,
   readPhoneText,
   inspectPhonePath,
-  scanPhoneFiles,
   searchPhonePath,
   unzipPhonePath,
   writePhoneText,
@@ -27,41 +25,6 @@ export const runPhoneTools = async (
 ): Promise<string | undefined> => {
   const { name, args, approvePhoneChange } = execution
   switch (name) {
-    case 'scan_phone_files': {
-      const settings = useSettings.getState()
-      if (!settings.systemAccessEnabled || !settings.systemPhoneFilesEnabled) {
-        throw new Error('用户尚未授权扫描手机文件夹')
-      }
-      const result = await scanPhoneFiles()
-      const query = args.query.trim().toLocaleLowerCase()
-      const requestedLimit = args.limit.trim() === '' ? Number.NaN : Number(args.limit)
-      const limit = Number.isFinite(requestedLimit)
-        ? Math.min(200, Math.max(1, Math.round(requestedLimit)))
-        : 50
-      const matches = result.entries.filter(
-        (entry) =>
-          !query ||
-          entry.name.toLocaleLowerCase().includes(query) ||
-          entry.relativePath.toLocaleLowerCase().includes(query) ||
-          entry.mimeType.toLocaleLowerCase().includes(query)
-      )
-      return JSON.stringify({
-        folder: result.folder,
-        files: matches.slice(0, limit),
-        totalMatches: matches.length,
-        returned: Math.min(limit, matches.length),
-        truncated: result.truncated || matches.length > limit,
-        limitReason: result.limitReason,
-        scannedAt: result.scannedAt,
-      })
-    }
-    case 'import_phone_file': {
-      const settings = useSettings.getState()
-      if (!settings.systemAccessEnabled || !settings.systemPhoneFilesEnabled) {
-        throw new Error('用户尚未授权从手机文件夹导入文件')
-      }
-      return JSON.stringify(await importPhoneFile(args.uri.trim()))
-    }
     case 'read_phone_document': {
       const settings = useSettings.getState()
       if (!settings.systemAccessEnabled || !settings.systemPhoneFilesEnabled) {

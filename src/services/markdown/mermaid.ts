@@ -1,3 +1,5 @@
+import { editorialMermaidConfig } from './editorialTheme.js'
+
 type Mermaid = typeof import('mermaid').default
 
 let mermaidPromise: Promise<Mermaid> | null = null
@@ -34,7 +36,7 @@ export const renderMermaid = (
     }
 
     mermaid.initialize({
-      theme: dark ? 'dark' : 'default',
+      ...editorialMermaidConfig(dark),
       securityLevel: 'strict',
       startOnLoad: false,
       suppressErrorRendering: true,

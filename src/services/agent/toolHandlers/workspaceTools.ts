@@ -76,7 +76,7 @@ export const runWorkspaceTools = async (
       }
       if (isPhoneFilesPath(args.path)) {
         throw new Error(
-          '手机文件夹导入的文件请用 read_phone_document 读取（支持 HTML、PDF、Word 等，路径来自 import_phone_file）'
+          '手机文件夹导入的文件请用 read_phone_document 读取（支持 HTML、PDF、Word 等，路径来自 phone_import_file）'
         )
       }
       if (isSystemFilesPath(args.path)) {
@@ -224,6 +224,7 @@ export const runWorkspaceTools = async (
         'md',
         'html',
         'json',
+        'tex',
       ])
       if (!supported.has(format)) {
         throw new Error('不支持的文档格式')
@@ -248,7 +249,7 @@ export const runWorkspaceTools = async (
       if (new TextEncoder().encode(content).byteLength > 1024 * 1024) {
         throw new Error('文档内容不能超过 1MB')
       }
-      if ((format === 'docx' || format === 'epub' || format === 'pdf') && !content.trim()) {
+      if (['docx', 'epub', 'pdf', 'tex'].includes(format) && !content.trim()) {
         throw new Error(`${format.toUpperCase()} 需要正文内容`)
       }
       if (format === 'xlsx' && !content.trim() && (!sheets || sheets.length === 0)) {
@@ -264,6 +265,7 @@ export const runWorkspaceTools = async (
         title,
         content,
         author: args.author?.trim() || undefined,
+        style: rawArgs.style === 'academic' ? 'academic' : undefined,
         slides,
         sheets,
       })

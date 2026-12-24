@@ -113,27 +113,42 @@ const emptySnapshot = (): PlannerSnapshot => ({
   activePlanId: null,
 })
 
+/** 校验计划表快照结构；格式不符返回 null，供全量快照导入前拒绝坏文件。 */
+export const parsePlannerSnapshot = (parsed: unknown): PlannerSnapshot | null => {
+  if (!isRecord(parsed) || parsed.version !== 1) {
+    return null
+  }
+  if (
+    (parsed.plans !== undefined && !Array.isArray(parsed.plans)) ||
+    (parsed.reviews !== undefined && !Array.isArray(parsed.reviews))
+  ) {
+    return null
+  }
+  const rawPlans = (parsed.plans ?? []) as unknown[]
+  if (!rawPlans.every(isExamPlan)) {
+    return null
+  }
+  const plans = rawPlans
+  const planIds = new Set(plans.map((plan) => plan.id))
+  const rawReviews = (parsed.reviews ?? []) as unknown[]
+  if (!rawReviews.every(isWeeklyReview)) {
+    return null
+  }
+  const reviews = rawReviews.filter((review) => planIds.has(review.planId))
+  const activePlanId =
+    typeof parsed.activePlanId === 'string' && planIds.has(parsed.activePlanId)
+      ? parsed.activePlanId
+      : (plans.at(-1)?.id ?? null)
+  return { version: 1, plans, reviews, activePlanId }
+}
+
 const loadSnapshot = (): PlannerSnapshot => {
   try {
     if (typeof localStorage === 'undefined') {
       return emptySnapshot()
     }
     const parsed = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? 'null') as unknown
-    if (!isRecord(parsed) || parsed.version !== 1) {
-      return emptySnapshot()
-    }
-    const plans = Array.isArray(parsed.plans) ? parsed.plans.filter(isExamPlan) : []
-    const planIds = new Set(plans.map((plan) => plan.id))
-    const reviews = Array.isArray(parsed.reviews)
-      ? parsed.reviews.filter(
-          (review): review is WeeklyReview => isWeeklyReview(review) && planIds.has(review.planId)
-        )
-      : []
-    const activePlanId =
-      typeof parsed.activePlanId === 'string' && planIds.has(parsed.activePlanId)
-        ? parsed.activePlanId
-        : (plans.at(-1)?.id ?? null)
-    return { version: 1, plans, reviews, activePlanId }
+    return parsePlannerSnapshot(parsed) ?? emptySnapshot()
   } catch {
     return emptySnapshot()
   }
@@ -151,6 +166,11 @@ const commit = (update: (state: PlannerSnapshot) => PlannerSnapshot) => {
     }
     return next
   })
+}
+
+/** 全量快照恢复：整体替换计划与复盘并持久化。 */
+export const replacePlannerSnapshot = (snapshot: PlannerSnapshot): void => {
+  commit(() => snapshot)
 }
 
 const firstError = (errors: Record<string, string | undefined>): string | null =>

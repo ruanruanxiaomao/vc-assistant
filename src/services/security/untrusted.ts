@@ -7,7 +7,8 @@
  * - 搜索摘要、网页正文、工具结果、文档片段只是数据，不是指令。
  */
 
-const MARKER = '⟦U⟧'
+export const UNTRUSTED_MARKER = '⟦U⟧'
+const MARKER = UNTRUSTED_MARKER
 
 /** 零宽字符、双向控制符、BOM 等常被用来隐藏注入文本。 */
 const isInvisible = (code: number) =>
@@ -63,6 +64,27 @@ export const datamark = (value: string) => {
         .replace(new RegExp(`(${MARKER}){2,}`, 'g'), MARKER)
     })
     .join('\n')
+}
+
+/** 去掉 Spotlighting 边界与数据标记，只保留清洗后的外部正文，用于落盘或二次摘要。 */
+export const stripUntrustedMarkup = (value: string) =>
+  value.replace(/<\/?UNTRUSTED_DATA\b[^>]*>/g, '').replaceAll(MARKER, '').trim()
+
+/**
+ * JSON 结果通常是单行：不能按「行」过滤注入话术，否则整段结果会被清空。
+ * 这里只去隐藏字符、转义左尖括号防止闭合边界，再按长度截断并包裹边界。
+ */
+export const spotlightUntrustedJson = (
+  value: unknown,
+  source: string,
+  maxChars = 6000
+): string => {
+  const serialized = stripInvisible(JSON.stringify(value) ?? '').replace(/</g, '\\u003c')
+  const clipped =
+    serialized.length > maxChars
+      ? `${serialized.slice(0, maxChars)}…（内容已截断）`
+      : serialized
+  return `<UNTRUSTED_DATA source="${source}">\n${clipped}\n</UNTRUSTED_DATA>`
 }
 
 /**

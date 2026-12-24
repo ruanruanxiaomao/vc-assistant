@@ -1,4 +1,6 @@
 import { useSettings } from '../../settings.js'
+import { searchAcademicPapers } from '../../academic/index.js'
+import { spotlightUntrustedJson } from '../../security/untrusted.js'
 import { searchConversationHistory } from '../../chat/conversationHistory.js'
 import { downloadWebResource, saveWebArticle, searchWebImages } from '../../web/downloads.js'
 import { ensureStudyNotesIndex, searchStudyNotes } from '../../studyNotes/index.js'
@@ -8,8 +10,18 @@ import { recordCreatedFile } from '../toolRuntime.js'
 export const runStudyWebTools = async (
   execution: ToolExecution
 ): Promise<string | undefined> => {
-  const { name, args, context } = execution
+  const { name, args, rawArgs, context, signal } = execution
   switch (name) {
+    case 'academic_search': {
+      const result = await searchAcademicPapers({
+        query: args.query,
+        limit: Number(args.limit),
+        year: args.year || undefined,
+        openAccessOnly: rawArgs.openAccessOnly === true || args.openAccessOnly === 'true',
+        signal,
+      })
+      return spotlightUntrustedJson(result, 'academic_search', 24_000)
+    }
     case 'search_study_notes': {
       await ensureStudyNotesIndex()
       const results = searchStudyNotes(args.query, { limit: 3 })

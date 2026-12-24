@@ -348,7 +348,8 @@ export const parseDocumentBytes = async (
     case 'txt':
     case 'md':
     case 'json':
-    case 'xml': {
+    case 'xml':
+    case 'tex': {
       const text = decodeUtf8(bytes).trim()
       if (!text) {
         throw new Error('文件中没有文字')

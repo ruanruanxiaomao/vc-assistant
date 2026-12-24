@@ -2,37 +2,12 @@ import { defineTool, type AgentToolDefinition } from '../toolDefinitions.js'
 
 export const phoneTools: AgentToolDefinition[] = [
   defineTool(
-    'scan_phone_files',
-    'List metadata for files recursively inside the one phone folder the user explicitly selected. Returns names, MIME types, sizes, content URIs and relative paths only; never reads file contents and cannot browse any other folder.',
-    {
-      query: {
-        type: 'string',
-        description: 'Optional case-insensitive filename, relative path or MIME filter',
-      },
-      limit: {
-        type: 'integer',
-        description: 'Maximum metadata entries to return, 1-200',
-        minimum: 1,
-        maximum: 200,
-      },
-    },
-    []
-  ),
-  defineTool(
-    'import_phone_file',
-    'Copy one content URI returned by scan_phone_files into the app-private workspace phone-files directory. The URI must still belong to the user-selected folder. Maximum 25 MB. Files are never uploaded or executed.',
-    {
-      uri: { type: 'string', description: 'A content:// URI from scan_phone_files' },
-    },
-    ['uri']
-  ),
-  defineTool(
     'read_phone_document',
-    'Read the locally extracted text of a document the user explicitly imported from their selected phone folder, using a path returned by import_phone_file. Supports HTML/HTM (tags stripped, readable text only), TXT, Markdown, CSV/TSV, JSON, XML, PDF, DOCX, XLSX/XLS, PPTX and EPUB. Use offset with nextOffset to read long HTML or documents in chunks. Never reads arbitrary phone paths.',
+    'Read the locally extracted text of a document the user explicitly imported from their selected phone folder, using a path returned by phone_import_file. Supports HTML/HTM (tags stripped, readable text only), TXT, Markdown, CSV/TSV, JSON, XML, PDF, DOCX, XLSX/XLS, PPTX and EPUB. Use offset with nextOffset to read long HTML or documents in chunks. Never reads arbitrary phone paths.',
     {
       path: {
         type: 'string',
-        description: 'Workspace path under phone-files/ returned by import_phone_file',
+        description: 'Workspace path under phone-files/ returned by phone_import_file',
       },
       maxChars: {
         type: 'integer',
@@ -62,7 +37,7 @@ export const phoneTools: AgentToolDefinition[] = [
   ),
   defineTool(
     'phone_read_file',
-    'Read a text file directly from shared storage in chunks (UTF-8/GB18030/UTF-16 auto-detected, reported as encoding; requires all-files access). Use offset with nextOffset for long files. Binary files are rejected; use import_phone_file + read_phone_document for documents inside the SAF folder.',
+    'Read a text file directly from shared storage in chunks (UTF-8/GB18030/UTF-16 auto-detected, reported as encoding; requires all-files access). Use offset with nextOffset for long files. Binary files are rejected; use phone_import_file + read_phone_document for phone documents.',
     {
       path: {
         type: 'string',

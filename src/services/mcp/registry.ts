@@ -8,6 +8,8 @@
  * - 跳过非 active 状态与带 {变量} 模板的 URL（客户端无法解析）；
  * - 返回仓库地址与鉴权头，供模型如实告知用户风险与所需凭据。
  */
+import { validatePublicHttpUrl } from '../../utils/url.js'
+
 export type RegistryCandidate = {
   /** 注册表里的唯一名（如 io.github.upstash/context7），也用作默认显示名 */
   name: string
@@ -48,13 +50,15 @@ type RegistryEntry = {
   }
 }
 
-const isReachableUrl = (url: string): boolean => {
+/** MCP 端点只允许公网 https，或显式标注的本机回环 http；拒绝私网/链路本地 https。 */
+export const isAllowedMcpEndpointUrl = (url: string): boolean => {
   if (/[{}]/.test(url)) {
     return false
   }
   try {
     const parsed = new URL(url)
     if (parsed.protocol === 'https:') {
+      validatePublicHttpUrl(parsed.toString())
       return true
     }
     return (
@@ -71,7 +75,7 @@ const pickRemote = (server: RegistryServer): RegistryRemote | undefined =>
     (remote) =>
       remote.type === 'streamable-http' &&
       typeof remote.url === 'string' &&
-      isReachableUrl(remote.url)
+      isAllowedMcpEndpointUrl(remote.url)
   )
 
 /** 按关键词检索注册表，返回可直连的远程 Streamable HTTP 服务器（最多 limit 条）。 */

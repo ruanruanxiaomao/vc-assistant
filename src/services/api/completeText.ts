@@ -34,12 +34,20 @@ const resolveConnection = (profileId?: string): CompletionConnection => {
   }
 }
 
+type CompletionOptions = {
+  /** 推理模型回退到最低思考时会占用输出预算，长文本任务需预留额外空间。 */
+  minOutputTokens?: number
+  /** 后台长文任务可放宽上下文窗口；默认保持 16K 估算上限。 */
+  maxContextTokens?: number
+}
+
 const runCompletion = async (
   system: string,
   messages: MessageParam[],
   signal: AbortSignal,
   sessionId: string,
-  connection: CompletionConnection = resolveConnection()
+  connection: CompletionConnection = resolveConnection(),
+  options: CompletionOptions = {}
 ): Promise<string> => {
   const raw =
     connection.apiProtocol === 'deepseek'
@@ -65,7 +73,7 @@ const runCompletion = async (
               apiKey: connection.apiKey,
               model: connection.apiModel,
               sessionId,
-              maxContextTokens: 16_000,
+              maxContextTokens: options.maxContextTokens ?? 16_000,
               contextStrategy: 'truncate',
             },
             {
@@ -74,6 +82,7 @@ const runCompletion = async (
               thinking: false,
               search: false,
               disableServerTools: true,
+              minOutputTokens: options.minOutputTokens,
             },
             signal
           )
@@ -89,8 +98,10 @@ export const completeText = async (
   system: string,
   user: string,
   signal: AbortSignal,
-  sessionId = 'complete-text'
-): Promise<string> => runCompletion(system, [{ role: 'user', content: user }], signal, sessionId)
+  sessionId = 'complete-text',
+  options: CompletionOptions = {}
+): Promise<string> =>
+  runCompletion(system, [{ role: 'user', content: user }], signal, sessionId, undefined, options)
 
 /**
  * 带一张图片的非流式调用（屏幕视觉识别用）：OpenAI 兼容协议直接内嵌 data URL，

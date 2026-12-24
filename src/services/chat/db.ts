@@ -1,9 +1,15 @@
 import { openDB, type DBSchema, type IDBPDatabase } from 'idb'
 import { toSessionSummary, type Project, type Session, type SessionSummary } from './types.js'
 import type { MemoryEntry } from '../memory/types.js'
+import type { ReferenceEntry } from '../references/library.js'
+import {
+  isStoredAgentCheckpoint,
+  selectCheckpointIdsToPrune,
+  type StoredAgentCheckpoint,
+} from '../agent/checkpoints.js'
 
 /** IndexedDB 存储结构版本；新增或调整存储、索引时递增。 */
-const DB_VERSION = 13
+const DB_VERSION = 16
 
 /** 文件原件按附件的本地 id 存储，所有引用同一 id 的消息共用一份；用于缩略图、打开查看，以及没有 serverId 时补传。 */
 export type StoredFile = {
@@ -38,6 +44,28 @@ interface ChatDB extends DBSchema {
   }
   /** 项目/文件夹：关联会话与工作区资料。 */
   projects: { key: string; value: Project }
+  /** 工具轮次上限时的可恢复检查点（按消息 id 索引，跨重启保留）。 */
+  agentCheckpoints: {
+    key: string
+    value: StoredAgentCheckpoint
+    indexes: { updatedAt: number }
+  }
+  /** 全量快照恢复前的本地自动预备份，仅保留最近一份用于一键撤销恢复。 */
+  snapshotBackups: {
+    key: string
+    value: StoredSnapshotBackup
+  }
+  /** 论文文献库：独立于会话保存的学术参考文献。 */
+  references: {
+    key: string
+    value: ReferenceEntry
+  }
+}
+
+export type StoredSnapshotBackup = {
+  id: string
+  createdAt: number
+  json: string
 }
 
 let dbPromise: Promise<IDBPDatabase<ChatDB>> | null = null
@@ -88,6 +116,18 @@ const getDB = () =>
       }
       if (!db.objectStoreNames.contains('projects')) {
         db.createObjectStore('projects', { keyPath: 'id' })
+      }
+      const checkpoints = db.objectStoreNames.contains('agentCheckpoints')
+        ? tx.objectStore('agentCheckpoints')
+        : db.createObjectStore('agentCheckpoints', { keyPath: 'id' })
+      if (!checkpoints.indexNames.contains('updatedAt')) {
+        checkpoints.createIndex('updatedAt', 'updatedAt')
+      }
+      if (!db.objectStoreNames.contains('snapshotBackups')) {
+        db.createObjectStore('snapshotBackups', { keyPath: 'id' })
+      }
+      if (!db.objectStoreNames.contains('references')) {
+        db.createObjectStore('references', { keyPath: 'id' })
       }
     },
   }).catch((error: unknown) => {
@@ -253,7 +293,7 @@ export const updateStagingFileTypes = async (
 export const commitStaging = async (): Promise<SessionSummary[]> => {
   const summaries: SessionSummary[] = []
   const tx = (await getDB()).transaction(
-    ['sessions', 'sessionSummaries', 'files', 'sessionsStaging', 'filesStaging'],
+    ['sessions', 'sessionSummaries', 'files', 'sessionsStaging', 'filesStaging', 'agentCheckpoints'],
     'readwrite'
   )
   const move = async (from: 'sessionsStaging' | 'filesStaging', to: 'sessions' | 'files') => {
@@ -262,6 +302,7 @@ export const commitStaging = async (): Promise<SessionSummary[]> => {
       await target.clear()
       if (to === 'sessions') {
         await tx.objectStore('sessionSummaries').clear()
+        await tx.objectStore('agentCheckpoints').clear()
       }
       for (
         let cursor = await tx.objectStore(from).openCursor();
@@ -286,6 +327,69 @@ export const commitStaging = async (): Promise<SessionSummary[]> => {
   // 直接返回本次提交的列表，调用方无需在替换成功后再发起可能失败的读取。
   return summaries
 }
+
+/**
+ * 全量快照恢复会话/项目/记忆：单个事务原子替换三张表。
+ * 刻意不触碰 files 表，保留本机已有图片/附件二进制 Blob；失败时事务整体回滚，原数据不变。
+ */
+export const replaceSessionsProjectsMemories = async (
+  sessions: Session[],
+  projects: Project[],
+  memories: MemoryEntry[]
+): Promise<SessionSummary[]> => {
+  const summaries: SessionSummary[] = []
+  const tx = (await getDB()).transaction(
+    ['sessions', 'sessionSummaries', 'projects', 'memories', 'agentCheckpoints'],
+    'readwrite'
+  )
+  await Promise.all([
+    (async () => {
+      try {
+        const sessionsStore = tx.objectStore('sessions')
+        const summariesStore = tx.objectStore('sessionSummaries')
+        const projectsStore = tx.objectStore('projects')
+        const memoriesStore = tx.objectStore('memories')
+        await Promise.all([
+          sessionsStore.clear(),
+          summariesStore.clear(),
+          projectsStore.clear(),
+          memoriesStore.clear(),
+          tx.objectStore('agentCheckpoints').clear(),
+        ])
+        const seenSessionIds = new Set<string>()
+        for (const session of sessions) {
+          if (seenSessionIds.has(session.id)) {
+            continue
+          }
+          seenSessionIds.add(session.id)
+          await sessionsStore.put(session)
+          const summary = storedSummary(session)
+          await summariesStore.put(summary)
+          summaries.push(toSessionSummary(summary))
+        }
+        for (const project of projects) {
+          await projectsStore.put(project)
+        }
+        for (const memory of memories) {
+          await memoriesStore.put(memory)
+        }
+      } catch (error) {
+        abortTransaction(tx)
+        throw error
+      }
+    })(),
+    tx.done,
+  ])
+  return summaries
+}
+
+export const savePreRestoreSnapshotJson = async (json: string): Promise<void> => {
+  const record: StoredSnapshotBackup = { id: 'latest', createdAt: Date.now(), json }
+  await (await getDB()).put('snapshotBackups', record)
+}
+
+export const loadPreRestoreSnapshotJson = async (): Promise<string | undefined> =>
+  (await (await getDB()).get('snapshotBackups', 'latest'))?.json
 
 export const loadProjects = async (): Promise<Project[]> =>
   (await (await getDB()).getAll('projects')).sort((a, b) => b.updatedAt - a.updatedAt)
@@ -314,6 +418,54 @@ export const deleteMemoryRecord = async (id: string): Promise<void> => {
 
 export const clearMemoryRecords = async (): Promise<void> => {
   await (await getDB()).clear('memories')
+}
+
+export const listReferenceRecords = async (): Promise<ReferenceEntry[]> =>
+  (await (await getDB()).getAll('references')).sort((a, b) => b.addedAt - a.addedAt)
+
+export const putReferenceRecord = async (entry: ReferenceEntry): Promise<void> => {
+  await (await getDB()).put('references', entry)
+}
+
+export const deleteReferenceRecord = async (id: string): Promise<void> => {
+  await (await getDB()).delete('references', id)
+}
+
+export const saveAgentCheckpointRecord = async (record: StoredAgentCheckpoint): Promise<void> => {
+  const tx = (await getDB()).transaction('agentCheckpoints', 'readwrite')
+  try {
+    const store = tx.objectStore('agentCheckpoints')
+    await store.put(record)
+    const all = await store.getAll()
+    for (const id of selectCheckpointIdsToPrune(all, Date.now())) {
+      if (id !== record.id) {
+        await store.delete(id)
+      }
+    }
+  } catch (error) {
+    abortTransaction(tx)
+    throw error
+  }
+  await tx.done
+}
+
+export const loadAgentCheckpointRecord = async (
+  id: string
+): Promise<StoredAgentCheckpoint | undefined> => {
+  const db = await getDB()
+  const value: unknown = await db.get('agentCheckpoints', id)
+  if (value === undefined) {
+    return undefined
+  }
+  if (!isStoredAgentCheckpoint(value) || selectCheckpointIdsToPrune([value], Date.now()).length > 0) {
+    await db.delete('agentCheckpoints', id)
+    return undefined
+  }
+  return value
+}
+
+export const deleteAgentCheckpointRecord = async (id: string): Promise<void> => {
+  await (await getDB()).delete('agentCheckpoints', id)
 }
 
 /** 本地存储失败不打断对话，只在控制台留痕 */

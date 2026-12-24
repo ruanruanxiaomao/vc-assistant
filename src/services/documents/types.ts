@@ -12,6 +12,7 @@ export type DocumentFormat =
   | 'html'
   | 'json'
   | 'xml'
+  | 'tex'
 
 export type ParsedDocument = {
   text: string
@@ -40,6 +41,8 @@ export type DocumentGenerationInput = {
   title: string
   content?: string
   author?: string
+  /** academic：宋体/黑体、A4、1.5 倍行距与三线表；默认保持通用文档样式。 */
+  style?: 'default' | 'academic'
   slides?: DocumentSlide[]
   sheets?: DocumentSheet[]
 }
@@ -74,6 +77,7 @@ const FORMAT_BY_EXTENSION: Record<string, DocumentFormat> = {
   htm: 'html',
   json: 'json',
   xml: 'xml',
+  tex: 'tex',
 }
 
 export const documentFormatFromName = (name: string): DocumentFormat | null => {

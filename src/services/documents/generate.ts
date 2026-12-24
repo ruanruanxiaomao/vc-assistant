@@ -1,8 +1,21 @@
-import { Document, HeadingLevel, Packer, Paragraph, TextRun } from 'docx'
+import {
+  AlignmentType,
+  BorderStyle,
+  Document,
+  HeadingLevel,
+  Packer,
+  Paragraph,
+  Table,
+  TableCell,
+  TableRow,
+  TextRun,
+  WidthType,
+} from 'docx'
 import PptxGenJSImport from 'pptxgenjs'
 import * as XLSX from 'xlsx'
 import { Capacitor, registerPlugin } from '@capacitor/core'
 import { buildEpub } from './epub.js'
+import { renderAcademicLatex } from './latex.js'
 import {
   MAX_GENERATED_CONTENT_BYTES,
   type DocumentFormat,
@@ -59,6 +72,7 @@ const mimeTypes: Record<DocumentFormat, string> = {
   html: 'text/html;charset=utf-8',
   json: 'application/json;charset=utf-8',
   xml: 'application/xml;charset=utf-8',
+  tex: 'application/x-tex;charset=utf-8',
 }
 
 const extensionByFormat: Partial<Record<DocumentFormat, string[]>> = {
@@ -72,6 +86,7 @@ const extensionByFormat: Partial<Record<DocumentFormat, string[]>> = {
   md: ['.md', '.markdown'],
   html: ['.html', '.htm'],
   json: ['.json'],
+  tex: ['.tex'],
 }
 
 const assertCapacitor = () => {
@@ -123,7 +138,233 @@ const markdownBlocks = (content: string) =>
     .map((line) => line.trimEnd())
     .filter((line, index, lines) => line.length > 0 || (index > 0 && lines[index - 1].length > 0))
 
+const academicRuns = (text: string, font: string, size: number, bold = false): TextRun[] =>
+  text
+    .split(/(\*\*[^*]+\*\*|\*[^*]+\*)/g)
+    .filter(Boolean)
+    .map((part) => {
+      if (part.startsWith('**') && part.endsWith('**')) {
+        return new TextRun({ text: part.slice(2, -2), font, size, bold: true })
+      }
+      if (part.startsWith('*') && part.endsWith('*') && part.length > 2) {
+        return new TextRun({ text: part.slice(1, -1), font, size, italics: true, bold })
+      }
+      return new TextRun({ text: part, font, size, bold })
+    })
+
+const splitMarkdownTableRow = (line: string): string[] =>
+  line
+    .trim()
+    .replace(/^\|/, '')
+    .replace(/\|$/, '')
+    .split('|')
+    .map((cell) => cell.trim().replaceAll('**', ''))
+
+const isMarkdownTableSeparator = (line: string): boolean =>
+  /^\s*\|?\s*:?-{3,}:?\s*(\|\s*:?-{3,}:?\s*)+\|?\s*$/.test(line)
+
+const createAcademicTable = (rows: string[][]): Table => {
+  const columns = Math.max(...rows.map((row) => row.length), 1)
+  const line = (size: number) => ({ style: BorderStyle.SINGLE, size, color: '000000' })
+  const none = { style: BorderStyle.NIL }
+  return new Table({
+    width: { size: 100, type: WidthType.PERCENTAGE },
+    borders: {
+      top: none,
+      bottom: none,
+      left: none,
+      right: none,
+      insideHorizontal: none,
+      insideVertical: none,
+    },
+    rows: rows.map(
+      (row, rowIndex) =>
+        new TableRow({
+          tableHeader: rowIndex === 0,
+          children: Array.from(
+            { length: columns },
+            (_, columnIndex) =>
+              new TableCell({
+                width: { size: Math.floor(100 / columns), type: WidthType.PERCENTAGE },
+                borders: {
+                  top: rowIndex === 0 ? line(8) : none,
+                  bottom: rowIndex === 0 || rowIndex === rows.length - 1 ? line(rowIndex === 0 ? 4 : 8) : none,
+                  left: none,
+                  right: none,
+                },
+                children: [
+                  new Paragraph({
+                    alignment: AlignmentType.LEFT,
+                    spacing: { before: 60, after: 60, line: 300 },
+                    children: academicRuns(
+                      row[columnIndex] ?? '',
+                      rowIndex === 0 ? 'SimHei' : 'SimSun',
+                      21,
+                      rowIndex === 0
+                    ),
+                  }),
+                ],
+              })
+          ),
+        })
+    ),
+  })
+}
+
+export const createAcademicDocx = async (input: DocumentGenerationInput) => {
+  const bodyFont = 'SimSun'
+  const headingFont = 'SimHei'
+  const headingLevels = [
+    HeadingLevel.HEADING_1,
+    HeadingLevel.HEADING_2,
+    HeadingLevel.HEADING_3,
+    HeadingLevel.HEADING_4,
+    HeadingLevel.HEADING_5,
+    HeadingLevel.HEADING_6,
+  ]
+  const headingSizes = [32, 30, 28, 26, 24, 24]
+  const children: Array<Paragraph | Table> = [
+    new Paragraph({
+      alignment: AlignmentType.CENTER,
+      spacing: { after: 180, line: 360 },
+      children: academicRuns(input.title, headingFont, 32, true),
+    }),
+  ]
+  if (input.author?.trim()) {
+    children.push(
+      new Paragraph({
+        alignment: AlignmentType.CENTER,
+        spacing: { after: 240, line: 360 },
+        children: [new TextRun({ text: input.author.trim(), font: bodyFont, size: 24 })],
+      })
+    )
+  }
+  const lines = (input.content ?? '').replace(/\r\n?/g, '\n').split('\n')
+  let paragraph: string[] = []
+  const flushParagraph = () => {
+    if (paragraph.length === 0) {
+      return
+    }
+    children.push(
+      new Paragraph({
+        spacing: { after: 120, line: 360 },
+        children: academicRuns(paragraph.join(' '), bodyFont, 24),
+      })
+    )
+    paragraph = []
+  }
+  for (let index = 0; index < lines.length; index += 1) {
+    const line = lines[index].trimEnd()
+    if (/^\s*```/.test(line)) {
+      flushParagraph()
+      index += 1
+      while (index < lines.length && !/^\s*```/.test(lines[index])) {
+        children.push(
+          new Paragraph({
+            spacing: { after: 40, line: 280 },
+            children: [
+              new TextRun({ text: lines[index].trimEnd() || ' ', font: 'Consolas', size: 20 }),
+            ],
+          })
+        )
+        index += 1
+      }
+      continue
+    }
+    const heading = /^(#{1,6})\s+(.+)$/.exec(line)
+    if (heading) {
+      flushParagraph()
+      const level = heading[1].length - 1
+      children.push(
+        new Paragraph({
+          heading: headingLevels[level],
+          spacing: { before: 240, after: 120, line: 360 },
+          children: academicRuns(heading[2], headingFont, headingSizes[level], true),
+        })
+      )
+      continue
+    }
+    if (
+      line.trim().startsWith('|') &&
+      index + 1 < lines.length &&
+      isMarkdownTableSeparator(lines[index + 1])
+    ) {
+      flushParagraph()
+      const rows = [splitMarkdownTableRow(line)]
+      index += 2
+      while (index < lines.length && lines[index].trim().startsWith('|')) {
+        rows.push(splitMarkdownTableRow(lines[index]))
+        index += 1
+      }
+      index -= 1
+      children.push(createAcademicTable(rows))
+      continue
+    }
+    const bullet = /^\s*[-*+]\s+(.+)$/.exec(line)
+    if (bullet) {
+      flushParagraph()
+      children.push(
+        new Paragraph({
+          bullet: { level: 0 },
+          spacing: { after: 60, line: 360 },
+          children: academicRuns(bullet[1], bodyFont, 24),
+        })
+      )
+      continue
+    }
+    const numbered = /^\s*(\d+)[.)]\s+(.+)$/.exec(line)
+    if (numbered) {
+      flushParagraph()
+      children.push(
+        new Paragraph({
+          spacing: { after: 60, line: 360 },
+          children: academicRuns(`${numbered[1]}. ${numbered[2]}`, bodyFont, 24),
+        })
+      )
+      continue
+    }
+    if (!line.trim()) {
+      flushParagraph()
+      continue
+    }
+    paragraph.push(line.trim())
+  }
+  flushParagraph()
+
+  const document = new Document({
+    creator: input.author?.trim() || 'VC-assistant',
+    title: input.title,
+    description: input.content?.slice(0, 500),
+    styles: {
+      default: {
+        document: {
+          run: { font: bodyFont, size: 24 },
+          paragraph: { spacing: { line: 360, after: 120 } },
+        },
+        heading1: { run: { font: headingFont, size: 32, bold: true } },
+        heading2: { run: { font: headingFont, size: 30, bold: true } },
+        heading3: { run: { font: headingFont, size: 28, bold: true } },
+      },
+    },
+    sections: [
+      {
+        properties: {
+          page: {
+            size: { width: 11906, height: 16838 },
+            margin: { top: 1440, right: 1440, bottom: 1440, left: 1440 },
+          },
+        },
+        children,
+      },
+    ],
+  })
+  return new Uint8Array(await Packer.toArrayBuffer(document))
+}
+
 const createDocx = async (input: DocumentGenerationInput) => {
+  if (input.style === 'academic') {
+    return createAcademicDocx(input)
+  }
   const children: Paragraph[] = [
     new Paragraph({
       text: input.title,
@@ -394,6 +635,22 @@ export const generateDocument = async (
   }
   if (input.format === 'docx') {
     return writeBinary(input, await createDocx(input))
+  }
+  if (input.format === 'tex') {
+    const content = input.content ?? ''
+    if (!content.trim()) {
+      throw new Error('生成内容不能为空')
+    }
+    return writeBinary(
+      input,
+      textEncoder.encode(
+        renderAcademicLatex({
+          title: input.title,
+          author: input.author,
+          content,
+        })
+      )
+    )
   }
   if (input.format === 'xlsx') {
     const sheets = normalizedSheets(input).length

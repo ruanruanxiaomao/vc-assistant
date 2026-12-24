@@ -1,7 +1,9 @@
 package com.vcassistant;
 
 import android.app.Activity;
+import android.content.Intent;
 import android.graphics.Bitmap;
+import android.net.Uri;
 import android.webkit.ConsoleMessage;
 import android.webkit.CookieManager;
 import android.webkit.WebChromeClient;
@@ -49,6 +51,7 @@ public class BrowserPanePlugin extends Plugin {
     private FrameLayout container;
     private WebView webView;
     private boolean shown;
+    private boolean overlayPaused;
     private String currentUrl = "";
     private boolean loading;
 
@@ -266,7 +269,11 @@ public class BrowserPanePlugin extends Plugin {
 
     private JSObject stateObject() {
         JSObject data = new JSObject();
-        data.put("url", webView != null ? safe(webView.getUrl()) : currentUrl);
+        String pageUrl = webView != null ? safe(webView.getUrl()) : currentUrl;
+        if ("about:blank".equals(pageUrl)) {
+            pageUrl = "";
+        }
+        data.put("url", pageUrl);
         data.put("title", webView != null ? safe(webView.getTitle()) : "");
         data.put("loading", loading);
         data.put("canGoBack", webView != null && webView.canGoBack());
@@ -314,9 +321,13 @@ public class BrowserPanePlugin extends Plugin {
     private void showInternal() {
         ensureUi();
         shown = true;
+        if (overlayPaused) {
+            container.setVisibility(android.view.View.GONE);
+            return;
+        }
         container.setVisibility(android.view.View.VISIBLE);
         container.bringToFront();
-        webView.requestFocus();
+        // 不抢输入焦点：AI 在后台打开/跳转页面时，用户仍可继续在聊天框打字。
     }
 
     private void hideInternal() {
@@ -339,7 +350,6 @@ public class BrowserPanePlugin extends Plugin {
                     call.reject(blocked);
                     return;
                 }
-                showInternal();
                 Double left = call.getDouble("left");
                 if (left != null) {
                     applyBounds(left, call.getDouble("top", 0.0),
@@ -347,7 +357,9 @@ public class BrowserPanePlugin extends Plugin {
                 }
                 currentUrl = url;
                 loading = true;
+                webView.clearHistory();
                 webView.loadUrl(url);
+                showInternal();
                 notifyState(url, "", true, "");
                 call.resolve(stateObject());
             } catch (Exception error) {
@@ -367,10 +379,15 @@ public class BrowserPanePlugin extends Plugin {
                     call.reject(blocked);
                     return;
                 }
-                showInternal();
+                Double left = call.getDouble("left");
+                if (left != null) {
+                    applyBounds(left, call.getDouble("top", 0.0),
+                        call.getDouble("width", 0.0), call.getDouble("height", 0.0));
+                }
                 currentUrl = url;
                 loading = true;
                 webView.loadUrl(url);
+                showInternal();
                 notifyState(url, "", true, "");
                 call.resolve(stateObject());
             } catch (Exception error) {
@@ -407,6 +424,44 @@ public class BrowserPanePlugin extends Plugin {
     }
 
     @PluginMethod
+    public void setOverlayPaused(PluginCall call) {
+        boolean paused = call.getBoolean("paused", false);
+        onUi(() -> {
+            overlayPaused = paused;
+            if (container != null) {
+                if (paused) {
+                    container.setVisibility(android.view.View.GONE);
+                } else if (shown && webView != null && !currentUrl.isEmpty()
+                        && !"about:blank".equals(currentUrl)) {
+                    container.setVisibility(android.view.View.VISIBLE);
+                    container.bringToFront();
+                }
+            }
+            call.resolve();
+        });
+    }
+
+    @PluginMethod
+    public void openExternal(PluginCall call) {
+        String url = call.getString("url", "");
+        String blocked = blockedReason(url);
+        if (blocked != null) {
+            call.reject(blocked);
+            return;
+        }
+        onUi(() -> {
+            try {
+                Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                getContext().startActivity(intent);
+                call.resolve();
+            } catch (Exception error) {
+                call.reject(error.getMessage() == null ? "无法用系统浏览器打开" : error.getMessage());
+            }
+        });
+    }
+
+    @PluginMethod
     public void show(PluginCall call) {
         onUi(() -> {
             try {
@@ -433,7 +488,10 @@ public class BrowserPanePlugin extends Plugin {
             if (webView != null) {
                 webView.stopLoading();
                 webView.loadUrl("about:blank");
+                webView.clearHistory();
             }
+            currentUrl = "";
+            loading = false;
             hideInternal();
             call.resolve(stateObject());
         });

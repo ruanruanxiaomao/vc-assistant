@@ -12,6 +12,8 @@ const toolNames = (...args: Parameters<typeof getAgentTools>) =>
 test('full agent catalog preserves tool visibility and order', () => {
   const previous = useSettings.getState()
   useSettings.setState({
+    capabilityProfile: 'full',
+    toolPolicyOverrides: {},
     systemAccessEnabled: true,
     systemPhoneFilesEnabled: true,
     systemShellEnabled: true,
@@ -59,8 +61,6 @@ test('full agent catalog preserves tool visibility and order', () => {
       'list_installed_apps',
       'list_authorized_files',
       'read_authorized_file',
-      'scan_phone_files',
-      'import_phone_file',
       'read_phone_document',
       'phone_list_dir',
       'phone_read_file',
@@ -90,16 +90,7 @@ test('full agent catalog preserves tool visibility and order', () => {
       'send_file_to_ky',
       'save_reading',
       'read_url',
-      'browser_open',
-      'browser_login',
-      'browser_navigate',
-      'browser_snapshot',
-      'browser_act',
-      'browser_close',
-      'preview_workspace_html',
-      'browser_console',
-      'browser_screenshot',
-      'browser_eval',
+      'academic_search',
       'web_search',
     ])
   } finally {
@@ -114,4 +105,84 @@ test('non-full agent exposes only skill support tools in fixed order', () => {
     'list_skills',
     'read_skill',
   ])
+})
+
+test('capability profile and per-tool deny policy filter the catalog', () => {
+  const previous = useSettings.getState()
+  useSettings.setState({
+    systemAccessEnabled: true,
+    systemPhoneFilesEnabled: true,
+    systemShellEnabled: true,
+    webDownloadsEnabled: true,
+    capabilityProfile: 'readonly',
+    toolPolicyOverrides: {},
+  })
+  try {
+    const readonly = toolNames(true, true, true, true)
+    assert.ok(readonly.includes('list_files'))
+    assert.ok(readonly.includes('academic_search'))
+    assert.ok(readonly.includes('search_memory'))
+    assert.ok(readonly.includes('import_ky_bundle'))
+    assert.ok(!readonly.includes('remember_memory'))
+    assert.ok(!readonly.includes('write_file'))
+    assert.ok(!readonly.includes('run_shell_command'))
+    assert.ok(!readonly.includes('phone_list_dir'))
+
+    useSettings.setState({ capabilityProfile: 'workspace' })
+    const workspace = toolNames(true, true, true, true)
+    assert.ok(workspace.includes('write_file'))
+    assert.ok(workspace.includes('generate_document'))
+    assert.ok(workspace.includes('remember_memory'))
+    assert.ok(!workspace.includes('run_shell_command'))
+    assert.ok(!workspace.includes('phone_list_dir'))
+
+    useSettings.setState({ toolPolicyOverrides: { write_file: 'deny' } })
+    assert.equal(toolNames(true, true, true, true).includes('write_file'), false)
+  } finally {
+    useSettings.setState(previous)
+  }
+})
+
+test('executeAgentTool enforces capability and tool policy before handlers', async () => {
+  const previous = useSettings.getState()
+  const { executeAgentTool } = await import('../src/services/agent/tools.js')
+  const controller = new AbortController()
+  const baseContext = { searchEnabled: false, searchApiKey: null }
+  try {
+    useSettings.setState({ capabilityProfile: 'readonly', toolPolicyOverrides: {} })
+    await assert.rejects(
+      executeAgentTool('write_file', '{}', baseContext, controller.signal),
+      /需要「工作区创作」能力档位/
+    )
+
+    useSettings.setState({
+      capabilityProfile: 'workspace',
+      toolPolicyOverrides: { write_file: 'deny' },
+    })
+    await assert.rejects(
+      executeAgentTool('write_file', '{"path":"a.txt"}', baseContext, controller.signal),
+      /已被单工具策略禁止/
+    )
+
+    let asked = 0
+    useSettings.setState({ toolPolicyOverrides: { write_file: 'ask' } })
+    await assert.rejects(
+      executeAgentTool(
+        'write_file',
+        '{"path":"a.txt","content":"x"}',
+        {
+          ...baseContext,
+          confirmSensitiveAction: async () => {
+            asked += 1
+            return false
+          },
+        },
+        controller.signal
+      ),
+      /用户拒绝执行工具/
+    )
+    assert.equal(asked, 1)
+  } finally {
+    useSettings.setState(previous)
+  }
 })

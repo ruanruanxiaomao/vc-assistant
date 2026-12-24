@@ -1,4 +1,5 @@
 import { spotlightUntrusted } from '../security/untrusted.js'
+import { useSettings } from '../settings.js'
 import { throwIfAborted } from '../../utils/abort.js'
 import { normalizeTodos } from './todo.js'
 import { prepareToolArguments } from './toolArgs.js'
@@ -7,6 +8,10 @@ import { consumeStopRequest, SensitiveBlockedError } from '../systemAccess/autom
 import { recordAutomationAudit } from '../systemAccess/automationAudit.js'
 import { showToast } from '../../components/base/toastState.js'
 import { type AgentToolContext, type ToolExecution } from './toolRuntime.js'
+import {
+  capabilityDeniedMessage,
+  isToolAllowedByCapability,
+} from './toolPermissions.js'
 import { runStudyWebTools } from './toolHandlers/studyWebTools.js'
 import { runBrowserTools } from './toolHandlers/browserTools.js'
 import { runDeviceTools } from './toolHandlers/deviceTools.js'
@@ -42,6 +47,37 @@ const handlers = [
   runScheduleMemorySkillTools,
 ]
 
+const summarizeToolApproval = (name: string, rawArguments: string) => {
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(rawArguments || '{}') as unknown
+  } catch {
+    parsed = null
+  }
+  let target = `工具 ${name}`
+  let preview = rawArguments.trim()
+  if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+    const record = parsed as Record<string, unknown>
+    const candidate = record.path ?? record.url ?? record.title ?? record.id
+    if (typeof candidate === 'string' && candidate.trim()) {
+      target = `${name} · ${candidate.trim().slice(0, 200)}`
+    }
+    try {
+      preview = JSON.stringify(parsed, null, 2)
+    } catch {
+      // 保留原始参数预览
+    }
+  }
+  if (preview.length > 2000) {
+    preview = `${preview.slice(0, 2000)}…`
+  }
+  return {
+    path: target,
+    kind: 'update' as const,
+    diff: `按单工具策略执行 ${name}：\n${preview || '{}'}`,
+  }
+}
+
 export const executeAgentTool = async (
   name: string,
   rawArguments: string,
@@ -51,6 +87,41 @@ export const executeAgentTool = async (
   throwIfAborted(signal)
   if (context.allowedToolNames && !context.allowedToolNames.has(name)) {
     throw new Error(`当前模式不允许调用工具：${name}`)
+  }
+  const permissionSettings = useSettings.getState()
+  if (!isToolAllowedByCapability(name, permissionSettings.capabilityProfile)) {
+    throw new Error(capabilityDeniedMessage(name, permissionSettings.capabilityProfile))
+  }
+  const policy = permissionSettings.toolPolicyOverrides[name]
+  if (policy === 'deny') {
+    throw new Error(`工具「${name}」已被单工具策略禁止`)
+  }
+  const autoApprove = async () => true
+  let effectiveContext = context
+  if (policy === 'ask') {
+    const approver =
+      context.confirmSensitiveAction ?? context.approveChange ?? context.approveCreate
+    if (!approver) {
+      throw new Error(`工具「${name}」要求每次确认，但当前对话不支持确认弹窗`)
+    }
+    const approved = await approver(summarizeToolApproval(name, rawArguments))
+    if (!approved) {
+      throw new Error(`用户拒绝执行工具「${name}」`)
+    }
+    effectiveContext = {
+      ...context,
+      approveChange: autoApprove,
+      approveCreate: autoApprove,
+      confirmSensitiveAction: autoApprove,
+    }
+  } else if (policy === 'auto') {
+    // auto 只跳过单次确认；能力档位、原生白名单与敏感界面拦截仍在各自层执行。
+    effectiveContext = {
+      ...context,
+      approveChange: autoApprove,
+      approveCreate: autoApprove,
+      confirmSensitiveAction: autoApprove,
+    }
   }
   if (name === 'update_todo') {
     let parsed: unknown
@@ -64,7 +135,7 @@ export const executeAgentTool = async (
     if (todos.length === 0) {
       throw new Error('任务清单为空，请至少提供一个步骤')
     }
-    context.onTodos?.(todos)
+    effectiveContext.onTodos?.(todos)
     return JSON.stringify({
       updated: todos.length,
       completed: todos.filter((todo) => todo.done).length,
@@ -85,8 +156,8 @@ export const executeAgentTool = async (
     if (!ref) {
       throw new Error(`未找到 MCP 工具 ${name}（服务器可能未启用或不可达）`)
     }
-    if (!ref.tool.annotations?.readOnlyHint && context.approveChange) {
-      const approved = await context.approveChange({
+    if (!ref.tool.annotations?.readOnlyHint && effectiveContext.approveChange) {
+      const approved = await effectiveContext.approveChange({
         path: `MCP 工具 ${name}`,
         kind: 'update',
         diff: JSON.stringify(mcpArgs, null, 2).slice(0, 4000),
@@ -127,10 +198,10 @@ export const executeAgentTool = async (
     diff: string,
     rejectedMessage: string
   ) => {
-    if (!context.approveChange) {
+    if (!effectiveContext.approveChange) {
       return
     }
-    const approved = await context.approveChange({ path, kind, diff })
+    const approved = await effectiveContext.approveChange({ path, kind, diff })
     if (!approved) {
       throw new Error(rejectedMessage)
     }
@@ -143,7 +214,7 @@ export const executeAgentTool = async (
     diff: string,
     rejectedMessage: string
   ) => {
-    const approver = context.confirmSensitiveAction ?? context.approveChange
+    const approver = effectiveContext.confirmSensitiveAction ?? effectiveContext.approveChange
     if (!approver) {
       throw new Error('当前模式不支持用户确认，无法执行该敏感操作')
     }
@@ -191,7 +262,7 @@ export const executeAgentTool = async (
     name,
     args,
     rawArgs,
-    context,
+    context: effectiveContext,
     signal,
     approveWorkspaceChange,
     approvePhoneChange,

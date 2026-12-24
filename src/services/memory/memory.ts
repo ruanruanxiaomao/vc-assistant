@@ -46,11 +46,14 @@ export const memoryTokens = (text: string) => {
   return [...tokens]
 }
 
+const isSensitiveMemoryKeyword =
+  /(?:sk-[a-z0-9]{12,}|api[\s_-]?key|\b(?:password|passwd|secret|token)\b|身份证|银行卡|手机号|电话|卡号|联系方式|信用卡|密码|验证码|密钥)/i
+
 export const isSensitiveMemoryText = (text: string) =>
-  /(?:sk-[a-z0-9]{12,}|api[\s_-]?key|\b(?:password|passwd|secret|token)\b|身份证|银行卡|手机号|信用卡|密码|验证码|密钥)/i.test(
-    text
-  ) ||
-  /(?<!\d)(?:1[3-9]\d{9}|\d{17}[\dXx]|\d{16,19})(?!\d)/.test(text)
+  isSensitiveMemoryKeyword.test(text) ||
+  /(?<!\d)(?:(?:\+?86)?1[3-9]\d{9}|\d{17}[\dXx]|\d{16,19})(?!\d)/.test(
+    text.replace(/[\s\-()（）]/g, '')
+  )
 
 const normalizeMemoryText = (text: string) => {
   const next = text.replace(/\s+/g, ' ').trim()
@@ -73,10 +76,19 @@ const normalizeType = (type: MemoryType): MemoryType => {
   return type
 }
 
+export type MemorySource = { sessionId?: string; messageId?: string; spaceId?: string }
+
+/** 全局记忆对所有会话可见；项目空间记忆只允许当前项目空间读写。 */
+export const canAccessMemoryInSpace = (memory: MemoryEntry, spaceId?: string) => {
+  const entrySpace = memory.spaceId?.trim() || 'global'
+  const activeSpace = spaceId?.trim() || 'global'
+  return entrySpace === 'global' || entrySpace === activeSpace
+}
+
 export const createMemory = async (
   text: string,
   type: MemoryType,
-  source?: { sessionId?: string; messageId?: string }
+  source?: MemorySource
 ): Promise<MemoryEntry> => {
   const now = Date.now()
   const memory: MemoryEntry = {
@@ -86,6 +98,7 @@ export const createMemory = async (
     keywords: memoryTokens(text),
     sourceSessionId: source?.sessionId,
     sourceMessageId: source?.messageId,
+    spaceId: source?.spaceId?.trim() || 'global',
     createdAt: now,
     updatedAt: now,
     useCount: 0,
@@ -100,14 +113,17 @@ export const createMemory = async (
 /** 保存回答风格选项卡中的一条或多条偏好；相同文本复用已有记忆，避免重复条目。 */
 export const savePreferenceMemories = async (
   texts: string[],
-  source?: { sessionId?: string; messageId?: string }
+  source?: MemorySource
 ): Promise<string[]> => {
   const existing = (await listMemories()).filter((memory) => memory.enabled && !memory.invalidatedAt)
   const ids: string[] = []
   for (const raw of texts) {
     const text = normalizeMemoryText(raw)
     const key = memoryTextKey(text)
-    const duplicate = existing.find((memory) => memoryTextKey(memory.text) === key)
+    const duplicate = existing.find(
+      (memory) =>
+        canAccessMemoryInSpace(memory, source?.spaceId) && memoryTextKey(memory.text) === key
+    )
     if (duplicate) {
       ids.push(duplicate.id)
       continue
@@ -124,11 +140,14 @@ export const replaceMemory = async (
   id: string,
   text: string,
   type: MemoryType,
-  source?: { sessionId?: string; messageId?: string }
+  source?: MemorySource
 ): Promise<MemoryEntry> => {
   const previous = await getMemory(id)
   if (!previous) {
     throw new Error('记忆不存在')
+  }
+  if (source && !canAccessMemoryInSpace(previous, source.spaceId)) {
+    throw new Error('不能修改其他项目空间的长期记忆')
   }
   const now = Date.now()
   const next: MemoryEntry = {
@@ -153,7 +172,16 @@ export const replaceMemory = async (
   return next
 }
 
-export const removeMemory = async (id: string) => {
+export const removeMemory = async (id: string, source?: { spaceId?: string }) => {
+  if (source) {
+    const memory = await getMemory(id)
+    if (!memory) {
+      throw new Error('记忆不存在')
+    }
+    if (!canAccessMemoryInSpace(memory, source.spaceId)) {
+      throw new Error('不能删除其他项目空间的长期记忆')
+    }
+  }
   await deleteMemoryRecord(id)
   notifyChanged()
 }
@@ -174,29 +202,35 @@ export const setMemoryPinned = async (id: string, pinned: boolean) => {
 
 export const applyMemoryCandidate = async (
   candidate: MemoryCandidate,
-  source?: { sessionId?: string; messageId?: string }
-) => {
+  source?: MemorySource
+): Promise<boolean> => {
   if (candidate.action === 'delete') {
-    if (candidate.existingId) {
-      await removeMemory(candidate.existingId)
+    if (!candidate.existingId) {
+      return false
     }
-    return
+    await removeMemory(candidate.existingId, source)
+    return true
   }
   if (candidate.action === 'update') {
     if (!candidate.existingId) {
       throw new Error('更新记忆缺少 existingId')
     }
     await replaceMemory(candidate.existingId, candidate.text, candidate.type, source)
-    return
+    return true
   }
   const key = memoryTextKey(candidate.text)
   const existing = (await listMemories()).find(
-    (memory) => memory.enabled && memoryTextKey(memory.text) === key
+    (memory) =>
+      memory.enabled &&
+      !memory.invalidatedAt &&
+      canAccessMemoryInSpace(memory, source?.spaceId) &&
+      memoryTextKey(memory.text) === key
   )
   if (existing) {
-    return
+    return false
   }
   await createMemory(candidate.text, candidate.type, source)
+  return true
 }
 
 const TYPE_WEIGHT: Record<MemoryType, number> = {
@@ -207,26 +241,50 @@ const TYPE_WEIGHT: Record<MemoryType, number> = {
   event: 0.92,
 }
 
-export const searchMemories = async (query: string, limit = 6): Promise<MemoryEntry[]> => {
+/** 候选池内各 token 的平滑 IDF：高频泛词（如「复习」）权重低，稀有概念词权重高，抑制泛词干扰。 */
+const tokenIdfWeights = (documents: readonly string[], tokens: readonly string[]) =>
+  new Map(
+    tokens.map((token) => {
+      const df = documents.reduce((count, doc) => count + (doc.includes(token) ? 1 : 0), 0)
+      return [token, Math.log(1 + (documents.length + 1) / (df + 0.5))] as const
+    })
+  )
+
+/** 纯函数排序（借 Operit2 Space 空间隔离思路）：非全局空间只允许「全局 + 当前项目」召回，同相关度项目记忆优先。 */
+export const rankMemoriesInSpace = (
+  memories: MemoryEntry[],
+  query: string,
+  limit: number,
+  spaceId?: string,
+  now: number = Date.now()
+): MemoryEntry[] => {
+  const activeSpace = spaceId?.trim() || 'global'
   const queryTokens = memoryTokens(query)
   if (queryTokens.length === 0) {
     return []
   }
+  const candidates = memories
+    .filter((memory) => {
+      if (!memory.enabled || memory.invalidatedAt) {
+        return false
+      }
+      const entrySpace = memory.spaceId || 'global'
+      return entrySpace === 'global' || entrySpace === activeSpace
+    })
+    .map((memory) => ({ memory, memoryKey: memoryTextKey(memory.text) }))
+  const weights = tokenIdfWeights(candidates.map((item) => item.memoryKey), queryTokens)
+  const totalWeight = queryTokens.reduce((sum, token) => sum + (weights.get(token) ?? 0), 0)
   const queryKey = memoryTextKey(query)
-  const now = Date.now()
-  const memories = (await listMemories()).filter(
-    (memory) => memory.enabled && !memory.invalidatedAt
-  )
-  return memories
-    .map((memory) => {
-      const memoryKey = memoryTextKey(memory.text)
-      const overlap = queryTokens.reduce(
-        (count, token) => count + (memoryKey.includes(token) ? 1 : 0),
+  return candidates
+    .map(({ memory, memoryKey }) => {
+      const matchedWeight = queryTokens.reduce(
+        (sum, token) => sum + (memoryKey.includes(token) ? (weights.get(token) ?? 0) : 0),
         0
       )
-      if (overlap === 0) {
+      if (matchedWeight === 0 || totalWeight === 0) {
         return { memory, score: 0 }
       }
+      const overlap = (matchedWeight / totalWeight) * queryTokens.length
       const coverage =
         overlap / Math.sqrt(Math.max(1, queryTokens.length) * Math.max(1, memoryKey.length))
       const phrase = queryKey && memoryKey.includes(queryKey) ? 0.8 : 0
@@ -234,9 +292,10 @@ export const searchMemories = async (query: string, limit = 6): Promise<MemoryEn
       const recency = Math.max(0, 0.22 - ageDays * 0.003)
       const pin = memory.pinned ? 0.65 : 0
       const use = Math.min(0.2, memory.useCount * 0.02)
+      const spaceAffinity = activeSpace !== 'global' && (memory.spaceId || 'global') === activeSpace ? 0.4 : 0
       return {
         memory,
-        score: coverage * 4 + phrase + recency + pin + use + TYPE_WEIGHT[memory.type],
+        score: coverage * 4 + phrase + recency + pin + use + TYPE_WEIGHT[memory.type] + spaceAffinity,
       }
     })
     .filter((item) => item.score > 0)
@@ -244,6 +303,13 @@ export const searchMemories = async (query: string, limit = 6): Promise<MemoryEn
     .slice(0, limit)
     .map((item) => item.memory)
 }
+
+export const searchMemories = async (
+  query: string,
+  limit = 6,
+  spaceId?: string
+): Promise<MemoryEntry[]> =>
+  rankMemoriesInSpace(await listMemories(), query, limit, spaceId)
 
 export const buildMemoryContext = (memories: MemoryEntry[]) => {
   if (memories.length === 0) {

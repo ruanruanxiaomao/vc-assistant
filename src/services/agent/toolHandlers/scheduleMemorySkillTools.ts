@@ -9,6 +9,7 @@ import {
 } from '../../tasks.js'
 import { cancelTask, getSchedulerStatus, scheduleTask } from '../../taskScheduler.js'
 import {
+  canAccessMemoryInSpace,
   createMemory,
   loadMemories,
   removeMemory,
@@ -96,27 +97,46 @@ export const runScheduleMemorySkillTools = async (
       return JSON.stringify({ cancelled: true, id, title: task.title })
     }
     case 'remember_memory': {
+      const spaceId = context.sessionId
+        ? context.getSessionCache?.()?.[context.sessionId]?.projectId
+        : undefined
       const memory = await createMemory(args.text, args.type as MemoryType, {
         sessionId: context.sessionId,
         messageId: context.messageId,
+        spaceId,
       })
       return JSON.stringify(memory)
     }
-    case 'search_memory':
-      return JSON.stringify(await searchMemories(args.query, 8))
+    case 'search_memory': {
+      const spaceId = context.sessionId
+        ? context.getSessionCache?.()?.[context.sessionId]?.projectId
+        : undefined
+      return JSON.stringify(await searchMemories(args.query, 8, spaceId))
+    }
     case 'update_memory': {
+      const spaceId = context.sessionId
+        ? context.getSessionCache?.()?.[context.sessionId]?.projectId
+        : undefined
       const memory = await replaceMemory(args.id, args.text, args.type as MemoryType, {
         sessionId: context.sessionId,
         messageId: context.messageId,
+        spaceId,
       })
       return JSON.stringify(memory)
     }
     case 'forget_memory': {
+      const spaceId = context.sessionId
+        ? context.getSessionCache?.()?.[context.sessionId]?.projectId
+        : undefined
       const target = (await loadMemories()).find(
-        (memory) => memory.id === args.id && memory.enabled && !memory.invalidatedAt
+        (memory) =>
+          memory.id === args.id &&
+          memory.enabled &&
+          !memory.invalidatedAt &&
+          canAccessMemoryInSpace(memory, spaceId)
       )
       if (!target) {
-        throw new Error('长期记忆不存在或已失效')
+        throw new Error('长期记忆不存在、已失效或属于其他项目空间')
       }
       const approver = context.confirmSensitiveAction ?? context.approveChange
       if (!approver) {
@@ -130,7 +150,7 @@ export const runScheduleMemorySkillTools = async (
       if (!approved) {
         throw new Error('用户拒绝删除，长期记忆未修改')
       }
-      await removeMemory(args.id)
+      await removeMemory(args.id, { spaceId })
       return JSON.stringify({ forgotten: true, id: args.id })
     }
     case 'list_skills':

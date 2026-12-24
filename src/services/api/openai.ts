@@ -4,6 +4,7 @@ import { readServerSentEvents } from './sse.js'
 import type { MessageParam, MessageStreamEvent, MessageUsage, StopReason } from './types.js'
 import { throwIfAborted } from '../../utils/abort.js'
 import { requestNativeChatStream } from './nativeChatStream.js'
+import { resolveMcpInterception, streamMcpModelChat } from '../mcp/model.js'
 import { resolveReasoning } from './reasoning.js'
 import type { ReasoningMode, ThinkingLevel } from '../settings.js'
 
@@ -347,6 +348,7 @@ async function* streamNativeOpenAiChat(
     reasoningMode?: ReasoningMode
     search?: boolean
     disableServerTools?: boolean
+    minOutputTokens?: number
   },
   signal: AbortSignal
 ): AsyncGenerator<MessageStreamEvent> {
@@ -357,6 +359,7 @@ async function* streamNativeOpenAiChat(
     apiProtocol: 'openai',
     level: body.thinkingLevel ?? (body.thinking ? 'medium' : 'off'),
     mode: body.reasoningMode,
+    minOutputTokens: body.minOutputTokens,
   })
   const response = await CapacitorHttp.request({
     url: chatCompletionsUrl(config.baseUrl),
@@ -473,15 +476,22 @@ export async function* streamOpenAiChat(
     reasoningMode?: ReasoningMode
     search?: boolean
     disableServerTools?: boolean
+    minOutputTokens?: number
   },
   signal: AbortSignal
 ): AsyncGenerator<MessageStreamEvent> {
+  const mcpState = resolveMcpInterception(config.model)
+  if (mcpState) {
+    yield* streamMcpModelChat(mcpState, body, signal)
+    return
+  }
   const reasoningRequest = await resolveReasoning({
     model: config.model,
     baseUrl: config.baseUrl,
     apiProtocol: 'openai',
     level: body.thinkingLevel ?? (body.thinking ? 'medium' : 'off'),
     mode: body.reasoningMode,
+    minOutputTokens: body.minOutputTokens,
     toolsEnabled:
       !body.disableServerTools &&
       (config.model.startsWith('deepseek-') || config.baseUrl.includes('opencode.ai')),

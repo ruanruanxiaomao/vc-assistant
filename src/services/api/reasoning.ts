@@ -298,6 +298,7 @@ export const resolveReasoning = async ({
   level,
   mode = 'auto',
   toolsEnabled = false,
+  minOutputTokens = 0,
 }: {
   model: string
   baseUrl: string
@@ -305,6 +306,8 @@ export const resolveReasoning = async ({
   level: ThinkingLevel
   mode?: ReasoningMode
   toolsEnabled?: boolean
+  /** 为长文本/摘要请求预留足够的输出空间；推理模型即使回退到最低思考也会占用部分预算。 */
+  minOutputTokens?: number
 }): Promise<ReasoningResolution> => {
   const deepSeek = apiProtocol === 'deepseek' || /(?:^|\.)deepseek\.com/i.test(baseUrl)
   const officialOpenAi = baseUrl.includes('api.openai.com')
@@ -332,7 +335,10 @@ export const resolveReasoning = async ({
   }
 
   const outputLimit = Math.max(4_096, capabilities.outputLimit || 128_000)
-  const outputTokens = Math.min(outputLimit, desiredOutputTokens(level, deepSeek))
+  const outputTokens = Math.min(
+    outputLimit,
+    Math.max(desiredOutputTokens(level, deepSeek), minOutputTokens ?? 0)
+  )
   const outputField =
     officialOpenAi && /^(?:gpt-5|o1(?:-|$)|o3(?:-|$)|o4(?:-|$))/i.test(model)
       ? 'max_completion_tokens'

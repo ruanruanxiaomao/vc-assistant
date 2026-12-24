@@ -36,6 +36,13 @@ export type PhoneOpRecord = {
 const KEY = 'vc-assistant:phone-oplog-v1'
 const MAX_RECORDS = 100
 
+/** 清除已撤销/已彻底删除的历史记录，不影响仍可撤销或待彻底删除的记录。 */
+export const clearFinishedPhoneOps = (): PhoneOpRecord[] => {
+  const kept = listPhoneOps().filter((op) => op.status === 'done')
+  writeOps(kept)
+  return kept
+}
+
 export const listPhoneOps = (): PhoneOpRecord[] => {
   try {
     const raw = localStorage.getItem(KEY)

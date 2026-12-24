@@ -32,11 +32,22 @@ const CLIENT_INFO = { name: 'vc-assistant', version: '1.0.0' }
 const CACHE_TTL_MS = 5 * 60 * 1000
 const REQUEST_TIMEOUT_MS = 30_000
 const MAX_RESULT_CHARS = 20_000
+const MAX_RESPONSE_BYTES = 2 * 1024 * 1024
+const MAX_TOOL_LIST_PAGES = 20
+const TOOL_LIST_DEADLINE_MS = 60_000
 
 let nextId = 1
 const sessions = new Map<string, string>()
+const initialized = new Set<string>()
 const cache = new Map<string, { tools: McpToolRef[]; at: number }>()
 const inflight = new Map<string, Promise<McpToolRef[]>>()
+
+type RpcOptions = {
+  /** 单次请求读超时，默认 30 秒；长对话类调用可放宽。 */
+  timeoutMs?: number
+  /** 取消信号：触发后尽快放弃等待并抛出 AbortError。 */
+  signal?: AbortSignal
+}
 
 const slug = (value: string) =>
   value
@@ -50,6 +61,7 @@ export const mcpAgentName = (serverName: string, toolName: string): string => {
 }
 
 type JsonRpcResponse = {
+  jsonrpc?: unknown
   id?: unknown
   result?: Record<string, unknown>
   error?: { code?: number; message?: string }
@@ -66,9 +78,15 @@ const parseSseResponse = (text: string, id: number): JsonRpcResponse | null => {
       continue
     }
     try {
-      const parsed = JSON.parse(data) as JsonRpcResponse
-      if (parsed && (parsed.id === id || parsed.id === undefined)) {
-        return parsed
+      const parsed: unknown = JSON.parse(data)
+      if (
+        typeof parsed === 'object' &&
+        parsed !== null &&
+        !Array.isArray(parsed) &&
+        (parsed as Record<string, unknown>).jsonrpc === '2.0' &&
+        (parsed as Record<string, unknown>).id === id
+      ) {
+        return parsed as JsonRpcResponse
       }
     } catch {
       // 非 JSON 的 SSE 行忽略，继续找响应帧
@@ -77,85 +95,156 @@ const parseSseResponse = (text: string, id: number): JsonRpcResponse | null => {
   return null
 }
 
+const readWebResponseText = async (response: Response): Promise<string> => {
+  const declared = Number(response.headers.get('content-length'))
+  if (Number.isFinite(declared) && declared > MAX_RESPONSE_BYTES) {
+    await response.body?.cancel().catch(() => undefined)
+    throw new Error('MCP 响应体超过 2 MB 上限')
+  }
+  if (!response.body) {
+    const text = await response.text()
+    if (new TextEncoder().encode(text).byteLength > MAX_RESPONSE_BYTES) {
+      throw new Error('MCP 响应体超过 2 MB 上限')
+    }
+    return text
+  }
+  const reader = response.body.getReader()
+  const decoder = new TextDecoder()
+  let totalBytes = 0
+  let text = ''
+  try {
+    for (;;) {
+      const { done, value } = await reader.read()
+      if (done) {
+        break
+      }
+      totalBytes += value.byteLength
+      if (totalBytes > MAX_RESPONSE_BYTES) {
+        await reader.cancel().catch(() => undefined)
+        throw new Error('MCP 响应体超过 2 MB 上限')
+      }
+      text += decoder.decode(value, { stream: true })
+    }
+    return text + decoder.decode()
+  } finally {
+    reader.releaseLock()
+  }
+}
+
 const rpc = async (
   server: McpServerConfig,
   method: string,
   params?: Record<string, unknown>,
-  id?: number
+  id?: number,
+  options: RpcOptions = {}
 ): Promise<Record<string, unknown> | null> => {
+  if (options.signal?.aborted) {
+    throw Object.assign(new Error('MCP 请求已取消'), { name: 'AbortError' })
+  }
+  const timeoutMs = options.timeoutMs ?? REQUEST_TIMEOUT_MS
   const controller = new AbortController()
-  const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS)
+  let timedOut = false
+  const timer = setTimeout(() => {
+    timedOut = true
+    controller.abort()
+  }, timeoutMs)
+  const onUserAbort = () => controller.abort()
+  options.signal?.addEventListener('abort', onUserAbort, { once: true })
+  let rejectGate: ((error: Error) => void) | undefined
+  const abortGate = new Promise<never>((_, reject) => {
+    rejectGate = reject
+  })
+  const onGateAbort = () => {
+    rejectGate?.(Object.assign(new Error('aborted'), { name: 'AbortError' }))
+  }
+  controller.signal.addEventListener('abort', onGateAbort, { once: true })
   try {
-    const sessionId = sessions.get(server.url)
-    const headers: Record<string, string> = {
-      'Content-Type': 'application/json',
-      Accept: 'application/json, text/event-stream',
-      ...(sessionId ? { 'Mcp-Session-Id': sessionId } : {}),
-      ...(server.token ? { Authorization: `Bearer ${server.token}` } : {}),
-    }
-    const requestBody = JSON.stringify({
-      jsonrpc: '2.0',
-      ...(id !== undefined ? { id } : {}),
-      method,
-      ...(params ? { params } : {}),
-    })
-    // Android 上走原生 HTTP（WebView 的 https 页面直连 http 回环会被混合内容拦截）；网页端走 fetch。
-    const native = await connectorHttpPost(server.url, headers, requestBody)
-    let status: number
-    let text: string
-    let contentType = ''
-    if (native !== null) {
-      status = native.status
-      text = native.body
-      contentType = native.headers['content-type'] ?? native.headers['Content-Type'] ?? ''
-      const newSession = native.headers['mcp-session-id'] ?? native.headers['Mcp-Session-Id']
-      if (newSession) {
-        sessions.set(server.url, newSession)
+    const work = (async (): Promise<Record<string, unknown> | null> => {
+      const sessionId = sessions.get(server.url)
+      const headers: Record<string, string> = {
+        'Content-Type': 'application/json',
+        Accept: 'application/json, text/event-stream',
+        ...(sessionId ? { 'Mcp-Session-Id': sessionId } : {}),
+        ...(server.token ? { Authorization: `Bearer ${server.token}` } : {}),
       }
-    } else {
-      const response = await fetch(server.url, {
-        method: 'POST',
-        headers,
-        body: requestBody,
-        signal: controller.signal,
+      const requestBody = JSON.stringify({
+        jsonrpc: '2.0',
+        ...(id !== undefined ? { id } : {}),
+        method,
+        ...(params ? { params } : {}),
       })
-      status = response.status
-      text = await response.text()
-      contentType = response.headers.get('content-type') ?? ''
-      const newSession = response.headers.get('mcp-session-id')
-      if (newSession) {
-        sessions.set(server.url, newSession)
+      // Android 上走原生 HTTP（WebView 的 https 页面直连 http 回环会被混合内容拦截）；网页端走 fetch。
+      const native = await connectorHttpPost(server.url, headers, requestBody)
+      let status: number
+      let text: string
+      let contentType = ''
+      if (native !== null) {
+        status = native.status
+        text = native.body
+        contentType = native.headers['content-type'] ?? native.headers['Content-Type'] ?? ''
+        if (text.length > MAX_RESPONSE_BYTES) {
+          throw new Error('MCP 响应体超过 2 MB 上限')
+        }
+        const newSession = native.headers['mcp-session-id'] ?? native.headers['Mcp-Session-Id']
+        if (newSession) {
+          sessions.set(server.url, newSession)
+        }
+      } else {
+        const response = await fetch(server.url, {
+          method: 'POST',
+          headers,
+          body: requestBody,
+          signal: controller.signal,
+        })
+        status = response.status
+        contentType = response.headers.get('content-type') ?? ''
+        const newSession = response.headers.get('mcp-session-id')
+        if (newSession) {
+          sessions.set(server.url, newSession)
+        }
+        text = await readWebResponseText(response)
       }
-    }
-    if (status < 200 || status >= 300) {
-      throw new Error(`HTTP ${status} ${text.slice(0, 200)}`)
-    }
-    if (!text.trim()) {
-      return null
-    }
-    const parsed = contentType.includes('text/event-stream')
-      ? parseSseResponse(text, id ?? -1)
-      : (JSON.parse(text) as JsonRpcResponse)
-    if (!parsed) {
-      throw new Error('响应无法解析')
-    }
-    if (parsed.error) {
-      throw new Error(parsed.error.message || 'JSON-RPC 错误')
-    }
-    return parsed.result ?? null
+      if (status < 200 || status >= 300) {
+        throw new Error(`HTTP ${status} ${text.slice(0, 200)}`)
+      }
+      if (!text.trim()) {
+        return null
+      }
+      const parsed = contentType.includes('text/event-stream')
+        ? parseSseResponse(text, id ?? -1)
+        : (JSON.parse(text) as JsonRpcResponse)
+      if (!parsed) {
+        throw new Error('响应无法解析')
+      }
+      if (parsed.error) {
+        throw new Error(parsed.error.message || 'JSON-RPC 错误')
+      }
+      return parsed.result ?? null
+    })()
+    // 原生 HTTP 通道无法真正中断，取消/超时只是不再等待；避免其稍后失败变成未处理拒绝。
+    work.catch(() => undefined)
+    return await Promise.race([work, abortGate])
   } catch (error) {
     if (error instanceof Error && error.name === 'AbortError') {
-      throw new Error(`连接 MCP 服务器「${server.name}」超时（${server.url}）`)
+      if (timedOut) {
+        throw new Error(
+          `连接 MCP 服务器「${server.name}」超时（${server.url}，${Math.round(timeoutMs / 1000)}s）`
+        )
+      }
+      throw Object.assign(new Error('MCP 请求已取消'), { name: 'AbortError' })
     }
     const detail = error instanceof Error ? error.message : String(error)
     throw new Error(`MCP 请求失败（${server.name}，${server.url}）：${detail}`)
   } finally {
     clearTimeout(timer)
+    options.signal?.removeEventListener('abort', onUserAbort)
+    controller.signal.removeEventListener('abort', onGateAbort)
   }
 }
 
-const initialize = async (server: McpServerConfig) => {
+const initialize = async (server: McpServerConfig, options: RpcOptions = {}) => {
   sessions.delete(server.url)
+  initialized.delete(server.url)
   await rpc(
     server,
     'initialize',
@@ -164,18 +253,37 @@ const initialize = async (server: McpServerConfig) => {
       capabilities: {},
       clientInfo: CLIENT_INFO,
     },
-    nextId++
+    nextId++,
+    options
   )
+  initialized.add(server.url)
   // notifications/initialized 无 id、无返回值；失败不阻断后续 list/call（部分实现不严格要求）。
-  await rpc(server, 'notifications/initialized').catch(() => undefined)
+  await rpc(server, 'notifications/initialized', undefined, undefined, options).catch(
+    () => undefined
+  )
 }
 
 const listToolsFromServer = async (server: McpServerConfig): Promise<McpToolRef[]> => {
-  await initialize(server)
+  const deadline = Date.now() + TOOL_LIST_DEADLINE_MS
+  const remainingTimeout = () => {
+    const remaining = deadline - Date.now()
+    if (remaining <= 0) {
+      throw new Error('MCP 工具清单读取超过总时限')
+    }
+    return Math.min(REQUEST_TIMEOUT_MS, remaining)
+  }
+  await initialize(server, { timeoutMs: remainingTimeout() })
   const refs: McpToolRef[] = []
   let cursor: string | undefined
+  let pages = 0
   do {
-    const result = await rpc(server, 'tools/list', cursor ? { cursor } : undefined, nextId++)
+    if (pages >= MAX_TOOL_LIST_PAGES) {
+      throw new Error(`MCP 工具清单分页超过 ${MAX_TOOL_LIST_PAGES} 页上限`)
+    }
+    pages += 1
+    const result = await rpc(server, 'tools/list', cursor ? { cursor } : undefined, nextId++, {
+      timeoutMs: remainingTimeout(),
+    })
     const tools = Array.isArray(result?.tools) ? (result.tools as McpToolDef[]) : []
     for (const tool of tools) {
       if (tool && typeof tool.name === 'string' && tool.name) {
@@ -192,7 +300,8 @@ const refreshServer = (server: McpServerConfig, force: boolean): Promise<McpTool
   if (!force && cached && Date.now() - cached.at < CACHE_TTL_MS) {
     return Promise.resolve(cached.tools)
   }
-  const pending = inflight.get(server.id)
+  const key = `${server.id}:${force ? 'force' : 'auto'}`
+  const pending = inflight.get(key)
   if (pending) {
     return pending
   }
@@ -202,14 +311,14 @@ const refreshServer = (server: McpServerConfig, force: boolean): Promise<McpTool
       return tools
     })
     .catch((error) => {
-      if (cached) {
+      // 强制测试连接必须如实失败；仅后台非强制刷新可回退旧缓存，且不缓存空清单阻止重试。
+      if (!force && cached) {
         return cached.tools
       }
-      cache.set(server.id, { tools: [], at: Date.now() })
       throw error
     })
-    .finally(() => inflight.delete(server.id))
-  inflight.set(server.id, task)
+    .finally(() => inflight.delete(key))
+  inflight.set(key, task)
   return task
 }
 
@@ -277,6 +386,11 @@ export const findMcpToolRef = async (agentName: string): Promise<McpToolRef | un
   )
 }
 
+const truncateResultText = (text: string) =>
+  text.length > MAX_RESULT_CHARS
+    ? `${text.slice(0, MAX_RESULT_CHARS)}\n…（结果过长已截断）`
+    : text
+
 const resultToText = (result: Record<string, unknown> | null): string => {
   const parts: string[] = []
   const content = Array.isArray(result?.content) ? result.content : []
@@ -290,11 +404,11 @@ const resultToText = (result: Record<string, unknown> | null): string => {
   if (result?.structuredContent !== undefined) {
     parts.push(JSON.stringify(result.structuredContent))
   }
-  const text = parts.join('\n')
-  return text.length > MAX_RESULT_CHARS
-    ? `${text.slice(0, MAX_RESULT_CHARS)}\n…（结果过长已截断）`
-    : text
+  return truncateResultText(parts.join('\n'))
 }
+
+const resultToString = (result: Record<string, unknown> | null): string =>
+  resultToText(result) || truncateResultText(JSON.stringify(result ?? {}))
 
 /** 调用一个 MCP 工具（按 Agent 工具名定位）；工具报错或服务不可达时抛错。 */
 export const callMcpTool = async (
@@ -311,9 +425,49 @@ export const callMcpTool = async (
     { name: ref.tool.name, arguments: args },
     nextId++
   )
-  const text = resultToText(result)
+  const text = resultToString(result)
   if (result?.isError) {
     throw new Error(`MCP 工具「${ref.tool.name}」返回错误：${text || '（无详情）'}`)
   }
-  return text || JSON.stringify(result ?? {})
+  return text
+}
+
+/** 确保与服务器完成过一次 initialize 握手（无状态服务端也兼容）。 */
+const ensureInitialized = async (server: McpServerConfig, options: RpcOptions = {}) => {
+  if (!initialized.has(server.url)) {
+    await initialize(server, options)
+  }
+}
+
+/** 直接调用指定 MCP 服务器上的工具（不依赖总开关与工具缓存，用于 MCP 对话模型）。 */
+export const callServerTool = async (
+  server: McpServerConfig,
+  toolName: string,
+  args: Record<string, unknown> = {},
+  options: RpcOptions = {}
+): Promise<string> => {
+  await ensureInitialized(server, options)
+  const result = await rpc(
+    server,
+    'tools/call',
+    { name: toolName, arguments: args },
+    nextId++,
+    options
+  )
+  const text = resultToString(result)
+  if (result?.isError) {
+    throw new Error(`MCP 工具「${toolName}」返回错误：${text || '（无详情）'}`)
+  }
+  return text
+}
+
+/** 直接读取服务器的工具清单（不走缓存），用于设置页发现该服务器提供的模型。 */
+export const listServerTools = async (
+  server: McpServerConfig,
+  options: RpcOptions = {}
+): Promise<McpToolDef[]> => {
+  await ensureInitialized(server, options)
+  const result = await rpc(server, 'tools/list', undefined, nextId++, options)
+  const tools = Array.isArray(result?.tools) ? (result.tools as McpToolDef[]) : []
+  return tools.filter((tool) => tool && typeof tool.name === 'string' && tool.name)
 }

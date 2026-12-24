@@ -100,9 +100,6 @@ importers:
       react-dom:
         specifier: 18.3.1
         version: 18.3.1(react@18.3.1)
-      ripples-js:
-        specifier: ^1.3.1
-        version: 1.3.1
       ts-fsrs:
         specifier: ^6.0.1
         version: 6.0.1
@@ -1757,10 +1754,6 @@ packages:
     resolution: {integrity: sha512-gcNfGUwu0LdM82sEP6J43BqBEtmPXbUEFRqLx44N5QuWI/juZWh78V6op/0LAO0oEZF11+4niWgJqpzKdmpQVw==}
     engines: {node: 20 || >=22}
     hasBin: true
-
-  ripples-js@1.3.1:
-    resolution: {integrity: sha512-PiUGAN1HGiHQQIFTcTfe0hEKOp4eNLlsOIYGDwTq3bBQKH6c7EgS7AVJkoWOLavmTqDckiI/bzwqe363ovu3AQ==}
-    engines: {node: '>=18'}
 
   robust-predicates@3.0.3:
     resolution: {integrity: sha512-NS3levdsRIUOmiJ8FZWCP7LG3QpJyrs/TE0Zpf1yvZu8cAJJ6QMW92H1c7kWpdIHo8RvmLxN/o2JXTKHp74lUA==}
@@ -3675,8 +3668,6 @@ snapshots:
     dependencies:
       glob: 15.0.5
       package-json-from-dist: 1.0.1
-
-  ripples-js@1.3.1: {}
 
   robust-predicates@3.0.3: {}
 

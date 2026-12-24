@@ -15,6 +15,8 @@ export type MemoryEntry = {
   enabled: boolean
   supersedesId?: string
   invalidatedAt?: number
+  /** 记忆所属空间：'global'（缺省）或项目 projectId。项目空间记忆只在该项目会话召回。 */
+  spaceId?: string
 }
 
 export type MemoryCandidate = {

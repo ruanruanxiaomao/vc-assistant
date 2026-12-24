@@ -9,6 +9,7 @@ import static com.vcassistant.PhoneFileTree.isPathInsideRoot;
 import static com.vcassistant.PhoneFileTree.isSensitiveName;
 
 import android.content.Context;
+import android.media.MediaScannerConnection;
 import android.os.Build;
 import android.os.Environment;
 
@@ -27,11 +28,15 @@ import java.io.RandomAccessFile;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
+import java.util.Deque;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.UUID;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipException;
@@ -720,7 +725,10 @@ final class PhoneAllFiles {
             throw new IOException("路径不存在");
         }
         InspectResult info = inspectRecursive(root, target);
+        List<String> deletedPaths = new ArrayList<>();
+        collectDeletedPaths(target, deletedPaths, new int[]{1000});
         File trashed = moveToTrash(target);
+        notifyMediaScanner(deletedPaths);
         JSONArray sensitive = new JSONArray();
         for (String s : info.sensitiveFiles) {
             sensitive.put(s);
@@ -747,6 +755,161 @@ final class PhoneAllFiles {
         }
         JSObject result = new JSObject();
         result.put("path", relativeToRoot(storageRoot(), dir));
+        return result;
+    }
+
+    private boolean isProtectedStorageSubtree(File root, File file) {
+        String relative = relativeToRoot(root, file);
+        return relative.equals("Android/data") || relative.startsWith("Android/data/")
+            || relative.equals("Android/obb") || relative.startsWith("Android/obb/")
+            || relative.equals("Android/media") || relative.startsWith("Android/media/");
+    }
+
+    private void collectDeletedPaths(File file, List<String> paths, int[] remaining) {
+        if (remaining[0] <= 0) {
+            return;
+        }
+        paths.add(file.getAbsolutePath());
+        remaining[0] -= 1;
+        if (remaining[0] <= 0 || !file.isDirectory() || isSymbolicLink(file)) {
+            return;
+        }
+        File[] children = file.listFiles();
+        if (children == null) {
+            return;
+        }
+        for (File child : children) {
+            collectDeletedPaths(child, paths, remaining);
+            if (remaining[0] <= 0) {
+                return;
+            }
+        }
+    }
+
+    /** 通知媒体库移除已删除的共享存储路径，避免相册/文件管理器继续显示旧记录。 */
+    private void notifyMediaScanner(List<String> absolutePaths) {
+        if (absolutePaths.isEmpty()) {
+            return;
+        }
+        try {
+            MediaScannerConnection.scanFile(
+                getContext(),
+                absolutePaths.toArray(new String[0]),
+                null,
+                null
+            );
+        } catch (RuntimeException ignored) {
+            // 媒体库通知失败不影响文件已移入回收站的事实
+        }
+    }
+
+    private static boolean isSymbolicLink(File file) {
+        try {
+            return Files.isSymbolicLink(file.toPath());
+        } catch (RuntimeException error) {
+            return false;
+        }
+    }
+
+    /**
+     * 共享存储占用概览：一次遍历统计总量、顶层目录占用和大文件，供手动清理界面使用。
+     * 遍历有数量和超时上限，达到上限时返回 truncated=true，不阻塞主线程。
+     */
+    JSObject analyzeStorage(PluginCall call) throws Exception {
+        File root = storageRoot();
+        int maxEntries = Math.max(500, Math.min(60000, call.getInt("maxEntries", 30000)));
+        int timeoutMs = Math.max(1000, Math.min(20000, call.getInt("timeoutMs", 12000)));
+        long deadline = System.currentTimeMillis() + timeoutMs;
+        Map<String, long[]> topStats = new HashMap<>();
+        List<File> allFiles = new ArrayList<>();
+        File[] rootChildren = root.listFiles();
+        List<File> ordered = new ArrayList<>();
+        if (rootChildren != null) {
+            ordered.addAll(Arrays.asList(rootChildren));
+        }
+        ordered.sort(Comparator
+            .comparing((File file) -> !file.isDirectory())
+            .thenComparing(file -> file.getName().toLowerCase(Locale.ROOT)));
+        Deque<File> stack = new ArrayDeque<>(ordered);
+        int visited = 0;
+        long totalBytes = 0;
+        int sensitiveCount = 0;
+        boolean truncated = false;
+        while (!stack.isEmpty()) {
+            if (visited >= maxEntries || System.currentTimeMillis() > deadline) {
+                truncated = true;
+                break;
+            }
+            File current = stack.removeFirst();
+            if (isProtectedStorageSubtree(root, current) || isSymbolicLink(current)) {
+                continue;
+            }
+            visited += 1;
+            if (current.isDirectory()) {
+                File[] children = current.listFiles();
+                if (children != null) {
+                    Arrays.sort(children, (a, b) ->
+                        a.getName().compareToIgnoreCase(b.getName()));
+                    for (int i = children.length - 1; i >= 0; i -= 1) {
+                        stack.addFirst(children[i]);
+                    }
+                }
+                continue;
+            }
+            if (!current.isFile()) {
+                continue;
+            }
+            long size = Math.max(0L, current.length());
+            totalBytes += size;
+            String relative = relativeToRoot(root, current);
+            int slash = relative.indexOf('/');
+            String topKey = slash > 0 ? relative.substring(0, slash) : "(root files)";
+            long[] stats = topStats.computeIfAbsent(topKey, key -> new long[2]);
+            stats[0] += size;
+            stats[1] += 1;
+            allFiles.add(current);
+            if (isSensitiveName(current.getName())) {
+                sensitiveCount += 1;
+            }
+        }
+        List<Map.Entry<String, long[]>> topList = new ArrayList<>(topStats.entrySet());
+        topList.sort((a, b) -> {
+            int bySize = Long.compare(b.getValue()[0], a.getValue()[0]);
+            return bySize != 0 ? bySize : a.getKey().compareTo(b.getKey());
+        });
+        JSONArray folders = new JSONArray();
+        for (int i = 0; i < Math.min(12, topList.size()); i += 1) {
+            Map.Entry<String, long[]> entry = topList.get(i);
+            JSObject item = new JSObject();
+            item.put("name", entry.getKey());
+            item.put("path", "(root files)".equals(entry.getKey()) ? "" : entry.getKey());
+            item.put("totalBytes", entry.getValue()[0]);
+            item.put("fileCount", entry.getValue()[1]);
+            folders.put(item);
+        }
+        allFiles.sort((a, b) -> Long.compare(b.length(), a.length()));
+        JSONArray largeFiles = new JSONArray();
+        for (int i = 0; i < Math.min(30, allFiles.size()); i += 1) {
+            File file = allFiles.get(i);
+            if (file.length() <= 0) {
+                continue;
+            }
+            JSObject item = new JSObject();
+            item.put("path", relativeToRoot(root, file));
+            item.put("name", file.getName());
+            item.put("size", file.length());
+            item.put("modifiedAt", file.lastModified());
+            item.put("mimeType", WorkspaceFileStore.mimeType(file));
+            largeFiles.put(item);
+        }
+        JSObject result = new JSObject();
+        result.put("totalBytes", totalBytes);
+        result.put("fileCount", allFiles.size());
+        result.put("entries", visited);
+        result.put("truncated", truncated);
+        result.put("sensitiveCount", sensitiveCount);
+        result.put("topFolders", folders);
+        result.put("largeFiles", largeFiles);
         return result;
     }
 }

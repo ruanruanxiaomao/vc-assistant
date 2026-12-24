@@ -122,7 +122,19 @@ export const readUrl = async (url: string, signal: AbortSignal) => {
       signal.removeEventListener('abort', onAbort)
     }
   } else {
-    html = await readPublicHtmlOnWeb(parsed.toString(), signal, 2 * 1024 * 1024)
+    try {
+      html = await readPublicHtmlOnWeb(parsed.toString(), signal, 2 * 1024 * 1024)
+    } catch (error) {
+      if (signal.aborted) {
+        throw error
+      }
+      if (error instanceof TypeError) {
+        throw new Error(
+          '网页预览受浏览器跨域（CORS）限制，无法直接读取该站点。请在 Android App 里打开内置浏览器，或改用其他公开来源。'
+        )
+      }
+      throw error
+    }
   }
   const text = htmlToText(html)
   if (!text.trim()) {

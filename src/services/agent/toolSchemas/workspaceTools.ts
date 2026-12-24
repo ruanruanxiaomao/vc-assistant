@@ -105,11 +105,11 @@ export const workspaceTools: AgentToolDefinition[] = [
   ),
   defineTool(
     'generate_document',
-    'Generate a real office or ebook file inside the app-private workspace when the user asks for a document file. Supports DOCX, XLSX, PPTX, EPUB, PDF, CSV, TXT, Markdown, HTML and JSON. Chinese text is supported. Never overwrites an existing file. Use slides for presentations and sheets for spreadsheets when structure is known. Workspace documents can then be delivered to KY (send_file_to_ky).',
+    'Generate a real office, ebook or LaTeX file inside the app-private workspace when the user asks for a document file. Supports DOCX, XLSX, PPTX, EPUB, PDF, CSV, TXT, Markdown, HTML, JSON and TEX. Chinese text is supported. Never overwrites an existing file. Use slides for presentations and sheets for spreadsheets when structure is known. For papers, set style="academic" for DOCX (A4, 1.5 line spacing, SimHei headings, SimSun body, three-line tables) or use format="tex" for a clean LaTeX article template. Workspace documents can then be delivered to KY (send_file_to_ky).',
     {
       format: {
         type: 'string',
-        enum: ['docx', 'xlsx', 'pptx', 'epub', 'pdf', 'csv', 'txt', 'md', 'html', 'json'],
+        enum: ['docx', 'xlsx', 'pptx', 'epub', 'pdf', 'csv', 'txt', 'md', 'html', 'json', 'tex'],
         description: 'Output file format',
       },
       path: {
@@ -123,6 +123,12 @@ export const workspaceTools: AgentToolDefinition[] = [
           'Body as Markdown/plain text. For XLSX, a Markdown table becomes a worksheet. For PPTX, use --- or # headings to split slides.',
       },
       author: { type: 'string', description: 'Optional author for DOCX/PPTX/EPUB metadata' },
+      style: {
+        type: 'string',
+        enum: ['default', 'academic'],
+        description:
+          'Optional layout for DOCX: academic = A4, 1.5 line spacing, SimHei headings, SimSun body and three-line tables. TEX always uses the academic LaTeX template.',
+      },
       slides: {
         type: 'array',
         description: 'Optional structured presentation slides',

@@ -53,4 +53,18 @@ export const knowledgeTools: AgentToolDefinition[] = [
     },
     ['url']
   ),
+  defineTool(
+    'academic_search',
+    'Search academic papers across OpenAlex, Crossref, arXiv and Semantic Scholar (no API key required), deduplicated by DOI / arXiv ID / title. Returns real titles, authors, year, venue, DOI, abstract, open-access PDF link and citation count. Use for literature review, citations, references and paper verification; never invent references that are not in the results.',
+    {
+      query: { type: 'string', description: 'Paper topic or keywords (English or Chinese)' },
+      limit: { type: 'number', description: 'Max papers to return, 1-20, default 10' },
+      year: { type: 'string', description: 'Optional year or range such as "2024" or "2022-2026"' },
+      openAccessOnly: {
+        type: 'boolean',
+        description: 'Only return papers with open-access full text',
+      },
+    },
+    ['query']
+  ),
 ]

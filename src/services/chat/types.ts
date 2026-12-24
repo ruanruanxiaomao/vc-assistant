@@ -81,15 +81,36 @@ export type ReplyBlock = ThinkingPart | TextPart | ServerToolBlock
  */
 export type ReplyStatus = 'pending' | 'streaming' | 'done' | 'stopped' | 'error'
 
+/** 专家模式自动生成并保存到工作区的可管理资料清单。 */
+export type ExpertResources = {
+  projectId?: string
+  projectName?: string
+  materialsDir?: string
+  reportMarkdownPath?: string
+  reportHtmlPath?: string
+  sourcePaths: string[]
+  subagentPaths: string[]
+  skillNames: string[]
+  loadedSkills: string[]
+  warnings: string[]
+}
+
+export type ExpertResourcesDisposition = 'kept' | 'deleted'
+
 export type AssistantMessage = MessageBranch & {
   id: string
   role: 'assistant'
   createdAt: number
   /** 未记录模型时为 null，续写使用当前默认模型。 */
   model: ChatModel | null
-  /** 深度研究模式：直接产出的研究步骤时间线。 */
+  /** 专家模式：主智能体编排子智能体后产出的研究步骤时间线。 */
+  expertMode?: boolean
+  /** 旧版深度研究标记，保留用于读取历史消息。 */
   deepResearch?: boolean
   researchSteps?: DeepResearchStep[]
+  /** 专家模式保存的资料目录、报告与自动沉淀技能，供用户保留或删除。 */
+  expertResources?: ExpertResources
+  expertResourcesDisposition?: ExpertResourcesDisposition
   /** 本轮 search_study_notes 检索到的知识库来源，用于回复下方来源卡。 */
   knowledgeCitations?: KnowledgeCitation[]
   /** 群聊成员使用的模型预设 id；普通会话为空。 */

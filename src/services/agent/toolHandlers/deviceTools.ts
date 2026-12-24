@@ -1,8 +1,8 @@
-import { searchWebWithDeepSeek } from '../../api/webSearch.js'
+import { searchWeb } from '../../api/searchRouter.js'
 import { useSettings, setMcpServers } from '../../settings.js'
 import { runJavaScript } from '../jsSandbox.js'
 import { testMcpServer } from '../../mcp/client.js'
-import { searchMcpRegistry } from '../../mcp/registry.js'
+import { isAllowedMcpEndpointUrl, searchMcpRegistry } from '../../mcp/registry.js'
 import { getCurrentTimeInfo, getDeviceStatus, listInstalledApps } from '../../systemAccess/device.js'
 import { listAuthorizedFiles, readAuthorizedFile } from '../../systemAccess/files.js'
 import type { ToolExecution } from '../toolRuntime.js'
@@ -22,10 +22,7 @@ export const runDeviceTools = async (
       return context.askUser(args.question, options, signal)
     }
     case 'web_search': {
-      if (!context.searchApiKey) {
-        throw new Error('未配置 DeepSeek 搜索 API Key，请在设置 → 联网搜索中填写。')
-      }
-      return searchWebWithDeepSeek(args.query, context.searchApiKey, signal)
+      return searchWeb(args.query, signal, context.searchApiKey)
     }
     case 'get_device_status': {
       if (!useSettings.getState().systemAccessEnabled) {
@@ -63,9 +60,9 @@ export const runDeviceTools = async (
       if (name.length < 2 || name.length > 24) {
         throw new Error('服务器名称需为 2-24 个字符')
       }
-      if (!/^https:\/\//i.test(url) && !/^http:\/\/(127\.0\.0\.1|localhost)(:|\/|$)/i.test(url)) {
+      if (!isAllowedMcpEndpointUrl(url)) {
         throw new Error(
-          'MCP 端点必须是 https 地址，或本机回环地址（http://127.0.0.1:端口/...）；局域网明文 http 会被系统拦截'
+          'MCP 端点必须是公网 https 地址，或本机回环地址（http://127.0.0.1:端口/...）；不能指向私网/链路本地地址'
         )
       }
       if (

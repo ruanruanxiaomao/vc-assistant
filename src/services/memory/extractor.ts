@@ -82,11 +82,13 @@ export const runMemoryExtraction = async ({
   answer,
   sessionId,
   messageId,
+  spaceId,
 }: {
   question: string
   answer: string
   sessionId: string
   messageId: string
+  spaceId?: string
 }) => {
   const settings = useSettings.getState()
   if (settings.memoryMode !== 'auto' || !question.trim() || !answer.trim()) {
@@ -141,8 +143,10 @@ export const runMemoryExtraction = async ({
     let applied = 0
     for (const candidate of candidates) {
       try {
-        await applyMemoryCandidate(candidate, { sessionId, messageId })
-        applied += 1
+        const written = await applyMemoryCandidate(candidate, { sessionId, messageId, spaceId })
+        if (written) {
+          applied += 1
+        }
       } catch {
         // 单条记忆不合法不影响其他候选。
       }
@@ -158,11 +162,13 @@ export const queueMemoryExtraction = ({
   answer,
   sessionId,
   messageId,
+  spaceId,
 }: {
   question: string
   answer: string
   sessionId: string
   messageId: string
+  spaceId?: string
 }) => {
   if (useSettings.getState().memoryMode !== 'auto' || wasReplyProcessed(messageId)) {
     return
@@ -171,7 +177,7 @@ export const queueMemoryExtraction = ({
     return
   }
   markReplyProcessed(messageId)
-  void runMemoryExtraction({ question, answer, sessionId, messageId }).catch(() => {
+  void runMemoryExtraction({ question, answer, sessionId, messageId, spaceId }).catch(() => {
     // 记忆提取失败不打断聊天，也不在后台重复消耗模型额度。
   })
 }

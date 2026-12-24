@@ -20,6 +20,19 @@ import type { ReasoningMode, ThinkingLevel } from '../settings.js'
 import type { KnowledgeCitation } from '../chat/types.js'
 import { todoReminder, type AgentTodoItem } from './todo.js'
 import { isDegenerateRepetition } from '../security/repetition.js'
+import {
+  deleteAgentCheckpointRecord,
+  loadAgentCheckpointRecord,
+  reportStorageError,
+  saveAgentCheckpointRecord,
+} from '../chat/db.js'
+import {
+  AGENT_CHECKPOINT_TTL_MS,
+  cacheAgentCheckpoint,
+  clearAgentCheckpointCache,
+  getCachedAgentCheckpoint,
+  type StoredAgentCheckpoint,
+} from './checkpoints.js'
 
 type ToolCall = {
   id: string
@@ -70,21 +83,39 @@ type ChatChunk = {
 const DEFAULT_MAX_ROUNDS = 6
 const MAX_TOOL_RESULT = 24_000
 
-type AgentCheckpoint = {
-  messages: AgentMessage[]
-  nextIndex: number
-}
+type AgentCheckpoint = StoredAgentCheckpoint
 
 /**
- * 达到轮次上限时的内存检查点。参考 LangGraph checkpoint / OpenAI Agents SDK
- * 的可恢复运行思路：保留工具调用与工具结果，下次“继续”从同一状态接着跑。
+ * 测试工具注入过二级缓存，这里只负责从热缓存或 IndexedDB 恢复；
+ * 历史替换与会话删除时会同时清空两者。
  */
-const agentCheckpoints = new Map<string, AgentCheckpoint>()
+export const hasAgentCheckpoint = async (checkpointId: string): Promise<boolean> => {
+  const cached = getCachedAgentCheckpoint(checkpointId)
+  if (cached && Date.now() - cached.updatedAt <= AGENT_CHECKPOINT_TTL_MS) {
+    return true
+  }
+  if (cached) {
+    clearAgentCheckpointCache([checkpointId])
+  }
+  try {
+    const stored = await loadAgentCheckpointRecord(checkpointId)
+    if (stored) {
+      cacheAgentCheckpoint(stored)
+      return true
+    }
+  } catch (error) {
+    reportStorageError('loadAgentCheckpoint')(error)
+  }
+  return false
+}
 
-export const hasAgentCheckpoint = (checkpointId: string) => agentCheckpoints.has(checkpointId)
-
-export const discardAgentCheckpoint = (checkpointId: string) => {
-  agentCheckpoints.delete(checkpointId)
+export const discardAgentCheckpoint = async (checkpointId: string): Promise<void> => {
+  clearAgentCheckpointCache([checkpointId])
+  try {
+    await deleteAgentCheckpointRecord(checkpointId)
+  } catch (error) {
+    reportStorageError('deleteAgentCheckpoint')(error)
+  }
 }
 
 const deltaText = (content: Delta['content']) => {
@@ -119,6 +150,8 @@ const toolLabel = (call: ToolCall) => {
   switch (call.function.name) {
     case 'web_search':
       return `正在联网搜索：${query}`
+    case 'academic_search':
+      return `正在检索学术文献：${query}`
     case 'read_url':
       return `正在读取网页：${query}`
     case 'list_files':
@@ -135,10 +168,6 @@ const toolLabel = (call: ToolCall) => {
       return `正在生成 PDF：${query}`
     case 'generate_document':
       return `正在生成文档：${query}`
-    case 'scan_phone_files':
-      return '正在扫描用户选择的手机文件夹'
-    case 'import_phone_file':
-      return '正在导入手机文件到工作区'
     case 'read_phone_document':
       return `正在读取手机导入文档：${query}`
     case 'phone_undo_last':
@@ -272,6 +301,8 @@ const resultLabel = (call: ToolCall, result: string, failed: boolean) => {
   switch (call.function.name) {
     case 'web_search':
       return `搜索完成，已返回 ${result.length} 字结果与来源。`
+    case 'academic_search':
+      return `文献检索完成，已返回 ${result.length} 字学术元数据。`
     case 'read_url':
       return `网页读取完成，已返回 ${result.length} 字正文。`
     case 'read_file':
@@ -284,10 +315,6 @@ const resultLabel = (call: ToolCall, result: string, failed: boolean) => {
       return 'PDF 已生成到工作区。'
     case 'generate_document':
       return '文档已生成到工作区。'
-    case 'scan_phone_files':
-      return '手机文件夹元数据扫描完成，未读取文件内容。'
-    case 'import_phone_file':
-      return '手机文件已复制到工作区，未上传或执行。'
     case 'read_phone_document':
       return '手机导入文档已在本地提取文字。'
     case 'phone_undo_last':
@@ -453,6 +480,8 @@ export async function* streamAgentChat(
     resumeCheckpoint?: boolean
     /** 续做时带上上一轮已保存的工具记录。 */
     initialTrace?: AgentToolTraceEntry[]
+    /** 仅允许该集合里的工具，用于子智能体等受限执行场景。 */
+    allowedToolNames?: ReadonlySet<string>
     /** 每执行完一个工具就回传完整工具记录，供下一轮对话继续使用。 */
     onAgentTrace?: (trace: AgentToolTraceEntry[]) => void
     /** search_study_notes 命中后回传结构化知识库来源。 */
@@ -496,12 +525,15 @@ export async function* streamAgentChat(
         ? Math.max(1, Math.floor(requestedRounds))
         : DEFAULT_MAX_ROUNDS
   const fullAgent = body.fullAgent ?? true
-  const tools = getAgentTools(
+  const catalogTools = getAgentTools(
     body.search ?? false,
     body.memory ?? false,
     body.skills ?? false,
     fullAgent
   )
+  const tools = config.allowedToolNames
+    ? catalogTools.filter((tool) => config.allowedToolNames?.has(tool.function.name))
+    : catalogTools
   const toolNames = new Set(tools.map((tool) => tool.function.name))
   const hasTool = (name: string) => toolNames.has(name)
   const pickTools = (...names: string[]) => names.filter(hasTool)
@@ -533,6 +565,9 @@ export async function* streamAgentChat(
   const fullAgentInstructions = fullAgent
     ? [
         hasTool('web_search') ? '- 搜索结果不足时，请调整关键词继续搜索，不要直接假装找到。' : null,
+        hasTool('academic_search')
+          ? '- 论文写作、文献综述、参考文献核实优先用 academic_search 获取真实 DOI 与摘要；引用文献必须给出返回的 DOI 或链接，严禁编造未检索到的文献。'
+          : null,
         hasTool('list_files') && hasTool('read_file') && hasTool('write_file')
           ? `- 文件任务使用 list_files / read_file / write_file${pickTools('stat_file', 'append_to_file', 'copy_file').length > 0 ? ` / ${pickTools('stat_file', 'append_to_file', 'copy_file').join(' / ')}` : ''}，操作应用内工作区；当前项目绑定的手机文件夹（phone-folders/<id>，项目内会话共享）只读，可用 list_files / read_file 查看其中的文本文件，不能写入、删除、复制或生成文件。追加内容用 append_to_file，不要重写整个文件；复制文件用 copy_file，查看大小用 stat_file。system-files/ 和 phone-files/ 是私有授权目录，通用文件工具永久排除，不能靠开关绕过；授权文本、PDF、DOCX、XLSX/XLS、PPTX、EPUB 只用 list_authorized_files / read_authorized_file。只有用户明确要求删除工作区文件时才使用 delete_file，且不能删除私有授权目录或手机文件夹。`
           : null,
@@ -543,7 +578,7 @@ export async function* streamAgentChat(
           ? '- 用户明确要求生成 PDF 时，可以使用 generate_pdf 创建真实文件。'
           : null,
         hasTool('generate_document')
-          ? '- 要求 DOCX、XLSX、PPTX、EPUB、CSV、TXT、Markdown、HTML 或 JSON 文件时，必须使用 generate_document 创建真实文件，不要只写 Markdown 或声称已经生成。path 必须是新的工作区相对路径且扩展名匹配；content 上限 1MB，不支持覆盖已有文件。演示文稿可用 slides 结构，表格可用 sheets 结构。'
+          ? '- 要求 DOCX、XLSX、PPTX、EPUB、CSV、TXT、Markdown、HTML、JSON 或 LaTeX（tex）文件时，必须使用 generate_document 创建真实文件，不要只写 Markdown 或声称已经生成。path 必须是新的工作区相对路径且扩展名匹配；content 上限 1MB，不支持覆盖已有文件。论文写作可给 DOCX 传 style="academic"（A4、1.5 倍行距、宋体/黑体与三线表），或生成 tex 论文模板；演示文稿可用 slides 结构，表格可用 sheets 结构。'
           : null,
         hasTool('read_skill') && hasTool('generate_document')
           ? '- 用户明确要求生成 HTML / 网页 / 交互页面 / 可视化报告 / 落地页时，按上下文中已加载的 glass-html-page 毛玻璃单文件页面规范用 generate_document 写 html；若上下文中没有该技能，先调用 read_skill 加载（name 为 glass-html-page），仍不可用再提示用户在技能设置中启用，不要跳过规范直接套通用模板。'
@@ -571,9 +606,6 @@ export async function* streamAgentChat(
           : null,
         deviceTools.length > 0
           ? `- 设备状态、已安装应用和授权文件只有在用户开启对应权限后才会提供工具（当前可用：${deviceTools.join('、')}）。不要尝试绕过授权读取其他文件、短信、联系人或通知。`
-          : null,
-        hasTool('scan_phone_files')
-          ? '- 手机文件夹工具只访问用户通过系统选择器主动选择并持久授权的一个文件夹。scan_phone_files 只返回元数据，不读取正文；import_phone_file 只把扫描结果中的 URI 复制到工作区 phone-files/，不上传、不执行，也不能访问其他目录。用户要求理解已导入手机文档时，使用 read_phone_document 读取本地提取文本；通用 read_file 不能进入 phone-files/。'
           : null,
         hasTool('phone_list_dir')
           ? '- 已授予所有文件访问时，可用 phone_list_dir / phone_read_file 直接列出或读取共享存储内的文本文件（路径用 /storage/emulated/0/... 或相对存储根的路径）。phone_write_file / phone_move_path / phone_copy_path / phone_zip_path / phone_unzip_path / phone_delete_path / phone_mkdir 会先经过用户确认，被拒就停下并如实说明，不要绕过。不要访问 Android/data、obb、media 等受保护目录，不要读取密钥、证件等敏感文件正文，除非用户明确要求。手机文件删除会先移入回收站，覆盖写入会先备份，可用 phone_undo_last 撤销最近一步。找文件先用 phone_search 按文件名搜索（必要时打开正文搜索），不必逐层列目录。共享存储里的 PDF/Office/EPUB 先用 phone_import_file 复制到工作区，再用 read_phone_document 提取文字。系统命令工具 run_shell_command 仅在用户开启系统命令开关并授权 Shizuku 后可用，命令只能是空格分隔的简单命令（允许列表与禁用项见工具描述），每次执行都会先经过用户确认并记入审计日志；被拒或被策略拒绝时如实说明，不要用引号、管道、分号绕过限制。'
@@ -626,10 +658,18 @@ ${hasTool('read_skill') ? '- 技能目录中的 name/description 用于判断是
 - 技能说明里提到的工具如果不在本次可用工具清单中，不要调用；直接说明需要在设置里开启对应功能。
 ${fullAgentInstructions}
 - 完成任务后再给出最终回答；不要声称执行了实际没有执行的操作。`
-  const checkpoint =
-    config.resumeCheckpoint && config.checkpointId
-      ? agentCheckpoints.get(config.checkpointId)
-      : undefined
+  let checkpoint: AgentCheckpoint | undefined
+  if (config.resumeCheckpoint && config.checkpointId) {
+    checkpoint = getCachedAgentCheckpoint(config.checkpointId)
+    if (!checkpoint) {
+      checkpoint = await loadAgentCheckpointRecord(config.checkpointId).catch(
+        (error: unknown) => {
+          reportStorageError('loadAgentCheckpoint')(error)
+          return undefined
+        }
+      )
+    }
+  }
   const messages: AgentMessage[] = checkpoint
     ? [...checkpoint.messages]
     : toAgentMessages(system, body.messages)
@@ -886,7 +926,7 @@ ${fullAgentInstructions}
     const calls = [...toolCalls.values()].filter((call) => call.id && call.function.name)
     if (calls.length === 0 || finishReason !== 'tool_calls') {
       if (config.checkpointId) {
-        discardAgentCheckpoint(config.checkpointId)
+        await discardAgentCheckpoint(config.checkpointId)
       }
       break
     }
@@ -969,17 +1009,14 @@ ${fullAgentInstructions}
     if (Number.isFinite(maxRounds) && round === maxRounds - 1) {
       finalStopReason = 'max_tokens'
       if (config.checkpointId) {
-        agentCheckpoints.set(config.checkpointId, {
+        const record: AgentCheckpoint = {
+          id: config.checkpointId,
           messages: [...messages],
           nextIndex,
-        })
-        // 只保留最近 20 个未继续的检查点，避免长期占用 WebView 内存。
-        while (agentCheckpoints.size > 20) {
-          const oldest = agentCheckpoints.keys().next().value
-          if (oldest) {
-            agentCheckpoints.delete(oldest)
-          }
+          updatedAt: Date.now(),
         }
+        cacheAgentCheckpoint(record)
+        await saveAgentCheckpointRecord(record).catch(reportStorageError('saveAgentCheckpoint'))
       }
       const index = nextIndex++
       yield {

@@ -1,5 +1,7 @@
 import { getCachedMcpTools } from '../mcp/client.js'
 import { useSettings } from '../settings.js'
+import { isBrowserPaneAvailable } from '../web/browserPane.js'
+import { isToolAvailableUnderPermissions } from './toolPermissions.js'
 import { defineTool, type AgentToolDefinition } from './toolDefinitions.js'
 import { workspaceTools } from './toolSchemas/workspaceTools.js'
 import { assistantTools } from './toolSchemas/assistantTools.js'
@@ -26,7 +28,7 @@ export const getAgentTools = (
     tools.push(
       defineTool(
         'web_search',
-        'Search the web for current information. Returns a concise answer plus source URLs. Call again with refined queries when results are insufficient.',
+        'Search the web for current information. Returns a concise answer plus source URLs. When no general web search key is configured, it automatically falls back to keyless academic paper search (suitable for papers and literature, not weather or breaking news). Call again with refined queries when results are insufficient.',
         {
           query: { type: 'string', description: 'Search query in the user language' },
         },
@@ -59,8 +61,6 @@ export const getAgentTools = (
     list_installed_apps: systemSettings.systemAccessEnabled && systemSettings.systemAppsEnabled,
     list_authorized_files: systemSettings.systemAccessEnabled && systemSettings.systemFilesEnabled,
     read_authorized_file: systemSettings.systemAccessEnabled && systemSettings.systemFilesEnabled,
-    scan_phone_files: phoneFilesToolAccess,
-    import_phone_file: phoneFilesToolAccess,
     read_phone_document: phoneFilesToolAccess,
     phone_list_dir: phoneFilesToolAccess,
     phone_read_file: phoneFilesToolAccess,
@@ -92,20 +92,31 @@ export const getAgentTools = (
     download_web_resource: systemSettings.webDownloadsEnabled,
     save_web_article: systemSettings.webDownloadsEnabled,
   }
+  // 非 Android/未注入 BrowserPane 插件时不向模型暴露浏览器工具，避免白耗一轮调用。
+  const browserAvailable = systemSettings.browserControlEnabled && isBrowserPaneAvailable()
   const browserToolAccess: Record<string, boolean> = {
-    browser_open: systemSettings.browserControlEnabled,
-    browser_login: systemSettings.browserControlEnabled,
-    browser_navigate: systemSettings.browserControlEnabled,
-    browser_snapshot: systemSettings.browserControlEnabled,
-    browser_act: systemSettings.browserControlEnabled,
-    browser_close: systemSettings.browserControlEnabled,
-    preview_workspace_html: systemSettings.browserControlEnabled,
-    browser_console: systemSettings.browserControlEnabled,
-    browser_screenshot: systemSettings.browserControlEnabled,
-    browser_eval: systemSettings.browserControlEnabled,
+    browser_open: browserAvailable,
+    browser_login: browserAvailable,
+    browser_navigate: browserAvailable,
+    browser_snapshot: browserAvailable,
+    browser_act: browserAvailable,
+    browser_close: browserAvailable,
+    preview_workspace_html: browserAvailable,
+    browser_console: browserAvailable,
+    browser_screenshot: browserAvailable,
+    browser_eval: browserAvailable,
   }
   const filtered = tools.filter((tool) => {
     const name = tool.function.name
+    if (
+      !isToolAvailableUnderPermissions(
+        name,
+        systemSettings.capabilityProfile,
+        systemSettings.toolPolicyOverrides
+      )
+    ) {
+      return false
+    }
     if (memoryTools.has(name) && !memoryEnabled) {
       return false
     }
@@ -129,6 +140,15 @@ export const getAgentTools = (
   // MCP 外部工具：服务器启用后动态挂载；清单来自客户端缓存（过期时后台刷新）。
   if (fullAgent) {
     for (const ref of getCachedMcpTools()) {
+      if (
+        !isToolAvailableUnderPermissions(
+          ref.agentName,
+          systemSettings.capabilityProfile,
+          systemSettings.toolPolicyOverrides
+        )
+      ) {
+        continue
+      }
       const schema = ref.tool.inputSchema
       filtered.push(
         defineTool(

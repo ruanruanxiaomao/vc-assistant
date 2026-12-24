@@ -608,6 +608,11 @@ public class FileAccessPlugin extends Plugin {
         runAsync(call, "phone-mkdir", () -> phoneAllFiles().mkdirPhone(call));
     }
 
+    @PluginMethod
+    public void analyzePhoneStorage(PluginCall call) {
+        runAsync(call, "phone-analyze", () -> phoneAllFiles().analyzeStorage(call));
+    }
+
     // ---- 会话绑定的手机文件夹（只读 SAF 挂载）----
     // 每个授权文件夹只在系统选择器结果里留下持久读授权，不暴露 content:// URI，也不接受任意路径。
 

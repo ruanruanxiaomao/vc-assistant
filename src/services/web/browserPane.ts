@@ -1,6 +1,7 @@
 import { Capacitor, registerPlugin, type PluginListenerHandle } from '@capacitor/core'
 import { create } from 'zustand'
 import { registerWorkspacePreview } from '../bridge/localAiServer.js'
+import { closeSearchPanel } from '../../components/search/searchPanelState.js'
 
 /**
  * 内嵌浏览器（右侧栏）桥接层。
@@ -12,7 +13,8 @@ import { registerWorkspacePreview } from '../bridge/localAiServer.js'
  * （@eN 引用），不在网页里执行任意 JS，也不把 Cookie 交给模型。
  * 登录态就存在本浮层 WebView 自己的 Cookie 存储里：AI 需要登录时调用
  * browser_login 打开页面并等待用户本人在页内登录，用户可在登录横幅里
- * 选择是否记住（不记住则当场清除本站 Cookie 与 localStorage）。
+ * 选择是否记住；不记住时先登记，等关闭浏览器时再清除本站 Cookie 与 localStorage，
+ * 避免刚点“继续”就被踢下线。
  */
 
 export type BrowserPaneState = {
@@ -58,8 +60,10 @@ export type BrowserActResult = {
 type BrowserPanePlugin = {
   open(options: { url: string } & BrowserPaneBounds): Promise<BrowserPaneState>
   clearSiteCookies(options: { url: string }): Promise<void>
-  navigate(options: { url: string }): Promise<BrowserPaneState>
+  navigate(options: { url: string } & Partial<BrowserPaneBounds>): Promise<BrowserPaneState>
   setBounds(options: BrowserPaneBounds): Promise<void>
+  setOverlayPaused(options: { paused: boolean }): Promise<void>
+  openExternal(options: { url: string }): Promise<void>
   show(): Promise<BrowserPaneState>
   hide(): Promise<BrowserPaneState>
   close(): Promise<BrowserPaneState>
@@ -144,7 +148,11 @@ export const useBrowserPaneUi = create<BrowserPaneUiState>(() => ({
   message: '',
 }))
 
-export const applyBrowserPaneState = (state: Partial<BrowserPaneState>) =>
+export const applyBrowserPaneState = (state: Partial<BrowserPaneState>) => {
+  // close() 会异步加载 about:blank；这类系统空白页不能覆盖 UI 里已清空的地址。
+  if (state.url === 'about:blank') {
+    return
+  }
   useBrowserPaneUi.setState({
     ...(state.url !== undefined ? { url: state.url } : {}),
     ...(state.title !== undefined ? { title: state.title } : {}),
@@ -153,14 +161,18 @@ export const applyBrowserPaneState = (state: Partial<BrowserPaneState>) =>
     ...(state.canGoForward !== undefined ? { canGoForward: state.canGoForward } : {}),
     ...(state.message !== undefined ? { message: state.message } : {}),
   })
+}
 
-export const requestOpenBrowserPane = (ownerSessionId?: string | null) =>
+export const requestOpenBrowserPane = (ownerSessionId?: string | null) => {
+  // 与搜索结果面板互斥：展开浏览器前先关掉 SearchPanel，释放它的原生浮层暂停锁并避免双栏挤占宽度。
+  closeSearchPanel()
   useBrowserPaneUi.setState({
     open: true,
     collapsed: false,
     message: '',
     ...(ownerSessionId ? { ownerSessionId } : {}),
   })
+}
 
 export const setBrowserPaneOwner = (ownerSessionId: string | null) =>
   useBrowserPaneUi.setState({ ownerSessionId })
@@ -170,7 +182,10 @@ export const collapseBrowserPane = () => {
   void hideBrowserPane()
 }
 
-export const expandBrowserPane = () => useBrowserPaneUi.setState({ collapsed: false })
+export const expandBrowserPane = () => {
+  closeSearchPanel()
+  useBrowserPaneUi.setState({ collapsed: false })
+}
 
 export const setBrowserAiBusy = (label: string | null) =>
   useBrowserPaneUi.setState({ aiBusyLabel: label })
@@ -218,6 +233,8 @@ const setBrowserRememberPreference = (host: string, remembered: boolean) => {
 }
 
 let loginResolver: ((choice: BrowserLoginChoice) => void) | null = null
+/** 用户选择“不记住”的站点先登记，等关闭浏览器时再清，避免刚登录完就掉线。 */
+const pendingCookieCleanup = new Set<string>()
 
 const finishBrowserLogin = (choice: BrowserLoginChoice) => {
   const resolver = loginResolver
@@ -228,9 +245,10 @@ const finishBrowserLogin = (choice: BrowserLoginChoice) => {
   const pending = useBrowserPaneUi.getState().pendingLogin
   useBrowserPaneUi.setState({ pendingLogin: null })
   if (pending && !choice.cancelled) {
+    pendingCookieCleanup.delete(pending.url)
     setBrowserRememberPreference(pending.host, choice.remembered)
-    if (!choice.remembered && isBrowserPaneAvailable()) {
-      void BrowserPane.clearSiteCookies({ url: pending.url }).catch(() => undefined)
+    if (!choice.remembered) {
+      pendingCookieCleanup.add(pending.url)
     }
   }
   resolver(choice)
@@ -276,12 +294,68 @@ export const requestBrowserLogin = (
 
 // 占位区矩形由 React 面板测量后登记；工具调用打开浮层前等它在下一帧就位。
 let lastBounds: BrowserPaneBounds | null = null
+let currentSessionId: string | null = null
+/** 网页弹窗/抽屉/搜索结果等盖在原生 WebView 之上时必须先暂停浮层。 */
+let overlayPauseCount = 0
+
+const sameBounds = (a: BrowserPaneBounds | null, b: BrowserPaneBounds) =>
+  a !== null &&
+  Math.abs(a.left - b.left) < 0.5 &&
+  Math.abs(a.top - b.top) < 0.5 &&
+  Math.abs(a.width - b.width) < 0.5 &&
+  Math.abs(a.height - b.height) < 0.5
+
+const canShowBrowserOverlay = () => {
+  const ui = useBrowserPaneUi.getState()
+  return (
+    isBrowserPaneAvailable() &&
+    ui.open &&
+    !ui.collapsed &&
+    overlayPauseCount === 0 &&
+    (!ui.ownerSessionId || currentSessionId === null || ui.ownerSessionId === currentSessionId)
+  )
+}
+
+export const setBrowserPaneActiveSession = (sessionId: string | null) => {
+  currentSessionId = sessionId
+}
 
 export const registerBrowserPaneBounds = (bounds: BrowserPaneBounds) => {
+  const changed = !sameBounds(lastBounds, bounds)
   lastBounds = bounds
-  const ui = useBrowserPaneUi.getState()
-  if (isBrowserPaneAvailable() && ui.open && !ui.collapsed) {
-    void BrowserPane.setBounds(bounds).catch(() => undefined)
+  if (!changed || !canShowBrowserOverlay()) {
+    return
+  }
+  void BrowserPane.setBounds(bounds).catch(() => undefined)
+}
+
+/** 弹窗/抽屉挂载时登记遮挡；释放后若面板仍应打开，再让原生页回到占位区。 */
+export const pauseBrowserOverlay = () => {
+  overlayPauseCount += 1
+  if (overlayPauseCount === 1 && isBrowserPaneAvailable()) {
+    void BrowserPane.setOverlayPaused({ paused: true }).catch(() => hideBrowserPane())
+  }
+  let released = false
+  return () => {
+    if (released) {
+      return
+    }
+    released = true
+    overlayPauseCount = Math.max(0, overlayPauseCount - 1)
+    if (overlayPauseCount === 0) {
+      if (isBrowserPaneAvailable()) {
+        void BrowserPane.setOverlayPaused({ paused: false }).catch(() => undefined)
+      }
+      void revealBrowserPane()
+    }
+  }
+}
+
+/** 等搜索结果等浮层的 pauseBrowserOverlay 清理函数真正释放暂停锁（React effect cleanup 异步执行）。 */
+const waitForOverlayUnpaused = async (timeoutMs = 1000): Promise<void> => {
+  const startedAt = Date.now()
+  while (overlayPauseCount > 0 && Date.now() - startedAt < timeoutMs) {
+    await new Promise((resolve) => setTimeout(resolve, 25))
   }
 }
 
@@ -302,10 +376,11 @@ export const addBrowserPaneStateListener = (listener: (state: BrowserPaneState) 
   return BrowserPane.addListener('stateChanged', listener).catch(() => null)
 }
 
-/** 工具层打开：先展开右栏并等占位区量好尺寸，再让原生浮层加载页面。 */
+/** 工具层打开：先展开右栏并等占位区量好尺寸、暂停锁释放，再让原生浮层加载页面。 */
 export const openBrowserPane = async (url: string, ownerSessionId?: string | null) => {
   requireBrowserPane()
   requestOpenBrowserPane(ownerSessionId)
+  await waitForOverlayUnpaused()
   const bounds = await waitForBrowserPaneBounds()
   const state = await BrowserPane.open({ url, ...bounds })
   applyBrowserPaneState(state)
@@ -315,8 +390,9 @@ export const openBrowserPane = async (url: string, ownerSessionId?: string | nul
 export const navigateBrowserPane = async (url: string, ownerSessionId?: string | null) => {
   requireBrowserPane()
   requestOpenBrowserPane(ownerSessionId)
-  await waitForBrowserPaneBounds()
-  const state = await BrowserPane.navigate({ url })
+  await waitForOverlayUnpaused()
+  const bounds = await waitForBrowserPaneBounds()
+  const state = await BrowserPane.navigate({ url, ...bounds })
   applyBrowserPaneState(state)
   return state
 }
@@ -357,25 +433,45 @@ export const hideBrowserPane = async () => {
 export const closeBrowserPane = async () => {
   finishBrowserLogin({ remembered: true, cancelled: true })
   if (!isBrowserPaneAvailable()) {
+    pendingCookieCleanup.clear()
+    lastBounds = null
     closeBrowserPaneUi()
     return null
   }
+  // 先清“不记住”的站点再卸载页面，确保 localStorage 仍在目标站点上下文里被清掉。
+  const cleanupUrls = [...pendingCookieCleanup]
+  pendingCookieCleanup.clear()
+  for (const url of cleanupUrls) {
+    await BrowserPane.clearSiteCookies({ url }).catch(() => undefined)
+  }
   const state = await BrowserPane.close().catch(() => null)
+  lastBounds = null
   closeBrowserPaneUi()
   return state
 }
 
-/** 面板重新挂载（如从设置页返回聊天页）时把原生浮层显示回占位区，不重载页面。 */
+/** 面板重新挂载（如从设置页返回聊天页）时按真实 UI 状态恢复，已收起/换会话时不弹出。 */
 export const revealBrowserPane = async () => {
-  if (!isBrowserPaneAvailable() || !lastBounds) {
+  if (!lastBounds || !canShowBrowserOverlay()) {
+    return
+  }
+  const ui = useBrowserPaneUi.getState()
+  if (ui.ownerSessionId && currentSessionId !== null && ui.ownerSessionId !== currentSessionId) {
     return
   }
   const state = await BrowserPane.getState().catch(() => null)
-  if (state?.url) {
+  const hasPage = !!state?.url && state.url !== 'about:blank'
+  if (hasPage) {
     await BrowserPane.show().catch(() => undefined)
     await BrowserPane.setBounds(lastBounds).catch(() => undefined)
     applyBrowserPaneState(state)
   }
+}
+
+/** 用系统浏览器打开当前页面（Android 原生 Intent，失败由调用方提示）。 */
+export const openBrowserPaneExternal = async (url: string) => {
+  requireBrowserPane()
+  await BrowserPane.openExternal({ url })
 }
 
 /** 工作区预览与连接器分端口：预览页与工具接口不同源，页面脚本无法直接调用 /mcp。 */

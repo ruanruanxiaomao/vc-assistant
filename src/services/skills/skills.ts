@@ -4,7 +4,6 @@ import { hashText } from '../agent/changes.js'
 import { normalizeWorkspacePath } from '../workspacePath.js'
 import { decodeUtf8Strict } from '../../utils/decodeUtf8.js'
 import type { SkillEntry, SkillImportResult, SkillSource } from './types.js'
-import { BUILTIN_KAOYAN_FILES, BUILTIN_KAOYAN_INSTRUCTIONS } from './builtinKaoyan.js'
 
 type FileEntry = {
   name: string
@@ -333,12 +332,15 @@ const collectWorkspaceFiles = async (path: string): Promise<FileEntry[]> => {
   return entries
 }
 
-export const listInstalledSkills = async (): Promise<SkillEntry[]> => {
+export const listInstalledSkills = async (strict = false): Promise<SkillEntry[]> => {
   requireWorkspace()
   let entries: FileEntry[]
   try {
     entries = await collectWorkspaceFiles(SKILLS_ROOT)
-  } catch {
+  } catch (error) {
+    if (strict) {
+      throw error
+    }
     return []
   }
   const state = loadState()
@@ -370,7 +372,10 @@ export const listInstalledSkills = async (): Promise<SkillEntry[]> => {
         autoload: source === 'builtin' && AUTOLOAD_BUILTIN_SKILLS.has(name),
         fileCount: entries.filter((item) => item.path.startsWith(`${folder}/`)).length,
       })
-    } catch {
+    } catch (error) {
+      if (strict) {
+        throw error
+      }
       // 单个损坏技能不影响其他技能。
     }
   }
@@ -410,8 +415,11 @@ export const createSkill = async ({
 type BuiltinSkill = {
   name: string
   description: string
-  instructions: string
+  instructions?: string
   extraFiles?: Record<string, string>
+  /** 大体量技能改为按需动态 import；仅在首次安装或版本号变化时加载对应代码块。 */
+  builtinRevision?: number
+  loadContent?: () => Promise<{ instructions: string; extraFiles: Record<string, string> }>
 }
 
 const BUILTIN_SKILLS: BuiltinSkill[] = [
@@ -425,7 +433,7 @@ const BUILTIN_SKILLS: BuiltinSkill[] = [
 
 ## 工具可用性（先看清单）
 - search_web_images / download_web_resource / save_web_article 只在「设置 → 搜索与 Agent → 联网资源下载」开启且为完整 Agent 时才出现在工具清单。不在清单就不要调用，先提示用户去开启，不要假装搜索或下载成功。
-- web_search 需要搜索开启并填了 DeepSeek 搜索 Key；不在清单时请用户给直链或去设置开启。
+- web_search 需搜索开启并出现在工具清单中；未配置通用搜索源时它仅回退免 Key 学术文献检索（找不到普通网页文章或文件直链）。找普通网页文章/下载直链时，若用户未配通用搜索源，请用户直接提供链接或去设置配置搜索源，不要反复调用 web_search 查论文凑网页链接。
 
 ## 图片
 1. 调用 search_web_images 搜索开放许可图片（Openverse，失败时自动回退 Wikimedia Commons）；query 用用户语言，limit 取 1-10（默认 5）。
@@ -498,7 +506,7 @@ const BUILTIN_SKILLS: BuiltinSkill[] = [
 最后给出简短结论，区分“已验证内容”和“推断”，并附来源链接；下载到工作区的文件报告路径。
 
 ## 7. 工具不可用时怎么办（以当前工具清单为准）
-- web_search 不在清单：搜索未开启或未填 DeepSeek 搜索 Key（设置 → 搜索与 Agent），请用户开启或直接给链接。
+- web_search 不在清单：搜索未开启，或未配置任一搜索源（设置 → 搜索与 Agent），请用户开启或直接给链接。
 - search_web_images / download_web_resource / save_web_article 不在清单：「联网资源下载」未开启（设置 → 搜索与 Agent），提示用户开启，不要假装下载成功。
 - browser_* 不在清单：「AI 操控内置浏览器」未开启（设置 → 搜索与 Agent），且仅安卓 App 可用；网页预览模式只能用 read_url 读公开页面。
 - 不要调用清单之外的工具，也不要声称执行了实际没有执行的操作。`,
@@ -813,8 +821,12 @@ snap 可省略，直接从根级读 stem/options/answer/explain。去重键 id�
     name: 'kaoyan-study-engine',
     description:
       '考研数英全科深度学习引擎。当用户提到考研、数学一/二/三、英语一/二、六级听力、出题、组卷、解析、作文批改、错题诊断、复习规划、估分、生成 Markdown 学习文档、发到 KY 学习台或引用到 AI 时使用。负责命题研究 + 教练双身份，按输出护栏生成，并把产物写成规范 Markdown。',
-    instructions: BUILTIN_KAOYAN_INSTRUCTIONS,
-    extraFiles: BUILTIN_KAOYAN_FILES,
+    builtinRevision: 1,
+    loadContent: () =>
+      import('./builtinKaoyan.js').then((mod) => ({
+        instructions: mod.BUILTIN_KAOYAN_INSTRUCTIONS,
+        extraFiles: mod.BUILTIN_KAOYAN_FILES,
+      })),
   },
 ]
 
@@ -823,35 +835,37 @@ export const ensureBuiltinSkills = async () => {
   requireWorkspace()
   const installed = new Set((await listInstalledSkills()).map((skill) => skill.name))
   for (const skill of BUILTIN_SKILLS) {
-    const extraFiles = skill.extraFiles ?? {}
-    const hash = hashText(
-      `${skill.description}\n${skill.instructions}\n${Object.entries(extraFiles)
-        .map(([path, content]) => `${path}:${content}`)
-        .join('\n')}`
-    )
-    const install = async () => {
-      await createSkill({
-        name: skill.name,
-        description: skill.description,
-        instructions: skill.instructions,
-        source: 'builtin',
-      })
-      for (const [relativePath, content] of Object.entries(extraFiles)) {
-        await writeWorkspaceFile(`${SKILLS_ROOT}/${skill.name}/${relativePath}`, content)
-      }
-      const fresh = loadState()
-      fresh[skill.name] = { ...fresh[skill.name], source: 'builtin', builtinHash: hash }
-      saveState(fresh)
-    }
+    const lazy = skill.loadContent
+    const hash = lazy
+      ? `builtin-rev:${skill.builtinRevision ?? 1}`
+      : hashText(
+          `${skill.description}\n${skill.instructions ?? ''}\n${Object.entries(skill.extraFiles ?? {})
+            .map(([path, content]) => `${path}:${content}`)
+            .join('\n')}`
+        )
     const state = loadState()
-    if (!installed.has(skill.name)) {
-      await install()
+    const needsInstall =
+      !installed.has(skill.name) ||
+      (state[skill.name]?.source === 'builtin' && state[skill.name]?.builtinHash !== hash)
+    if (!needsInstall) {
       continue
     }
-    // 内置技能内容升级时覆盖旧版；用户手动改过的非内置技能不受影响。
-    if (state[skill.name]?.source === 'builtin' && state[skill.name]?.builtinHash !== hash) {
-      await install()
+    // 内置技能内容升级时覆盖旧版；懒加载资源只在首次安装或版本升级时才读取。
+    const content = lazy
+      ? await lazy()
+      : { instructions: skill.instructions ?? '', extraFiles: skill.extraFiles ?? {} }
+    await createSkill({
+      name: skill.name,
+      description: skill.description,
+      instructions: content.instructions,
+      source: 'builtin',
+    })
+    for (const [relativePath, fileContent] of Object.entries(content.extraFiles)) {
+      await writeWorkspaceFile(`${SKILLS_ROOT}/${skill.name}/${relativePath}`, fileContent)
     }
+    const fresh = loadState()
+    fresh[skill.name] = { ...fresh[skill.name], source: 'builtin', builtinHash: hash }
+    saveState(fresh)
   }
 }
 
