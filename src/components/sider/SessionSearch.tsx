@@ -88,7 +88,15 @@ export const SessionSearch = ({
           ) : !index ? (
             <div className={styles.empty}>{t('sessionSearchLoading')}</div>
           ) : results.length === 0 ? (
-            <div className={styles.empty}>{t('sessionSearchNoResults')}</div>
+            <div className={styles.empty}>
+              <svg className={styles.emptySketch} viewBox="0 0 48 48" aria-hidden="true">
+                <path d="M15 11h18a2 2 0 0 1 2 2v24a2 2 0 0 1-2 2H15a3 3 0 0 1-3-3V14a3 3 0 0 1 3-3z" />
+                <path d="M12 34h23" />
+                <path d="M17 17h11M17 22h8" />
+                <path d="M28 11v8l-2.5-1.8L23 19v-8" />
+              </svg>
+              <span>{t('sessionSearchNoResults')}</span>
+            </div>
           ) : (
             results.map((hit) => (
               <div

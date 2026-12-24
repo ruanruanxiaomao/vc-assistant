@@ -48,7 +48,7 @@
 .editor h3 {
   margin: 0;
   color: var(--text-primary);
-  font-family: var(--dsw-font-family-heading);
+  font-family: var(--dsw-font-family);
   font-size: 16px;
   font-weight: 600;
 }
@@ -63,7 +63,7 @@
 .hint {
   margin: 0;
   color: var(--dsw-alias-label-tertiary);
-  font-size: 11.5px;
+  font-size: 12px;
   line-height: 17px;
 }
 
@@ -101,7 +101,7 @@
 
 .person small {
   color: var(--dsw-alias-label-tertiary);
-  font-size: 11px;
+  font-size: 12px;
   line-height: 16px;
 }
 
@@ -134,7 +134,7 @@
 
 .lockedRow span:last-child {
   color: var(--dsw-alias-label-tertiary);
-  font-size: 11.5px;
+  font-size: 12px;
 }
 
 .colors {

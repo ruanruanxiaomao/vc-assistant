@@ -1,3 +1,4 @@
+import clsx from 'clsx'
 import { useEffect, useRef } from 'react'
 import { useTranslate } from '../i18n/index.js'
 import { SETTINGS_WRITE_ERROR_EVENT, useSettings } from '../services/settings.js'
@@ -15,9 +16,9 @@ import { setDraftText } from '../services/chat/drafts.js'
 import { consumePendingTask } from '../services/taskScheduler.js'
 import { removeTask } from '../services/tasks.js'
 import { SearchPanel } from '../components/search/SearchPanel.js'
-import { closeSearchPanel } from '../components/search/searchPanelState.js'
+import { closeSearchPanel, useSearchPanel } from '../components/search/searchPanelState.js'
 import { BrowserPane } from '../components/browser/BrowserPane.js'
-import { useBrowserPaneUi } from '../services/web/browserPane.js'
+import { collapseBrowserPane, useBrowserPaneUi } from '../services/web/browserPane.js'
 import { SessionView } from '../components/session/SessionView.js'
 import { MobileHeader } from '../components/session/MobileHeader.js'
 import { Welcome } from '../components/session/Welcome.js'
@@ -46,7 +47,7 @@ import { onUploadNotice } from '../services/attachments.js'
 import { Button } from '../components/base/Button.js'
 import { stopReadAloud } from '../services/speech/readAloud.js'
 import { CollapsedSider } from '../components/sider/CollapsedSider.js'
-import { closeMobileSider } from '../components/sider/mobileSiderState.js'
+import { closeMobileSider, useMobileSider } from '../components/sider/mobileSiderState.js'
 import { MobileSider, Sider } from '../components/sider/Sider.js'
 import { WorkspaceDialog } from '../components/workspace/WorkspaceDialog.js'
 import { GroupSettingsPage } from '../components/sider/GroupSettingsPage.js'
@@ -61,16 +62,46 @@ import styles from './App.module.css'
  */
 const drainPendingKyImports = async (): Promise<void> => {
   const payloads = await consumeMcpImports().catch(() => [] as string[])
+  let notes = 0
+  let cards = 0
+  let skippedCards = 0
+  let failed = 0
   for (const json of payloads) {
     try {
-      await executeAgentTool(
+      const result = await executeAgentTool(
         'import_ky_bundle',
         JSON.stringify({ json }),
         { searchEnabled: false, searchApiKey: null },
         new AbortController().signal
       )
+      const parsed = JSON.parse(result) as {
+        imported?: { notes?: number; notesSkipped?: number; flashcards?: number; skipped?: number }
+      }
+      notes += parsed.imported?.notes ?? 0
+      cards += parsed.imported?.flashcards ?? 0
+      skippedCards += parsed.imported?.skipped ?? 0
     } catch {
+      failed += 1
       // 单条导入失败（格式问题等）不阻塞队列其余条目与引用消费，避免反复重试同一坏包。
+    }
+  }
+  if (payloads.length > 0) {
+    const parts: string[] = []
+    if (notes > 0) {
+      parts.push(`${notes} 份资料`)
+    }
+    if (cards > 0) {
+      parts.push(`${cards} 张闪卡`)
+    }
+    if (parts.length > 0) {
+      showToast(
+        `已从 KY 同步：${parts.join('、')}${skippedCards > 0 ? `（跳过重复 ${skippedCards} 张）` : ''}`
+      )
+    } else if (failed === 0) {
+      showToast('已检查 KY 数据：没有新的资料或闪卡')
+    }
+    if (failed > 0) {
+      showToast(`有 ${failed} 条 KY 数据导入失败，请重新从 KY 导出`)
     }
   }
   await consumePendingKyQuote()
@@ -100,10 +131,12 @@ export const App = () => {
   )
   const activeId = useChatStore((state) => state.activeId)
   const voiceCallOpen = useVoiceCall((state) => state.open)
+  const mobileSiderOpen = useMobileSider((state) => state.open)
   const workspaceTab = useWorkspaceDialog((state) => state.initialTab)
   const appPage = useAppPage((state) => state.page)
   const clawdMode = useClawd((state) => state.mode)
   const browserPaneExpanded = useBrowserPaneUi((state) => state.open && !state.collapsed)
+  const searchEntry = useSearchPanel((state) => state.entry)
   const pendingTaskRunning = useRef(false)
 
   usePreventPageScroll(isMobile)
@@ -145,6 +178,16 @@ export const App = () => {
       closeSearchPanel()
     }
   }, [browserPaneExpanded])
+  // 反向互斥：用户从正文打开搜索结果时收起内置浏览器，避免右侧两栏同时挤占。
+  useEffect(() => {
+    if (!searchEntry) {
+      return
+    }
+    const ui = useBrowserPaneUi.getState()
+    if (ui.open && !ui.collapsed) {
+      collapseBrowserPane()
+    }
+  }, [searchEntry])
   // 切换会话时停止朗读
   useEffect(stopReadAloud, [activeId])
   // 选中或新建会话后回到聊天页；移动端同时收起抽屉。
@@ -240,7 +283,7 @@ export const App = () => {
     <>
       <div ref={frameRef} className={styles.frame}>
         {isMobile ? <MobileSider /> : siderCollapsed ? null : <Sider />}
-        <main className={styles.main}>
+        <main className={clsx(styles.main, isMobile && mobileSiderOpen && styles.mainDrawerOpen)}>
           {saveError ? (
             <div className={styles.saveError} role="alert">
               <span>{t('sessionSaveFailed')}</span>

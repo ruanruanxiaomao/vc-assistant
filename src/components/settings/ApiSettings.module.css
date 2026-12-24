@@ -18,7 +18,7 @@
 .section h3 {
   margin: 0;
   color: var(--dsw-alias-label-primary);
-  font-family: var(--dsw-font-family-heading);
+  font-family: var(--dsw-font-family);
   font-size: 21px;
   line-height: 28px;
   font-weight: 500;
@@ -91,7 +91,7 @@
   border-radius: 999px;
   background: var(--accent-soft);
   color: var(--accent);
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 500;
 }
 
@@ -114,7 +114,7 @@
 .addModel {
   border-radius: 8px;
   font: inherit;
-  font-size: 11px;
+  font-size: 12px;
   cursor: pointer;
 }
 
@@ -217,7 +217,7 @@
 
 .hint {
   color: var(--dsw-alias-label-tertiary);
-  font-size: 11px;
+  font-size: 12px;
   line-height: 16px;
 }
 

@@ -92,14 +92,28 @@
 }
 
 .empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
   margin: 12px 8px;
-  padding: 18px 12px;
-  border: 1px dashed var(--border-hairline);
-  border-radius: 14px;
+  padding: 22px 12px;
   color: var(--text-muted);
   font-size: 12px;
   line-height: 18px;
   text-align: center;
+}
+
+.emptySketch {
+  flex-shrink: 0;
+  width: 48px;
+  height: 48px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  opacity: 0.7;
 }
 
 .hit {
@@ -137,7 +151,7 @@
 .hitCount {
   flex-shrink: 0;
   color: var(--text-muted);
-  font-size: 10.5px;
+  font-size: 12px;
 }
 
 .snippet {

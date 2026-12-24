@@ -20,6 +20,22 @@ const makePathIcon = (width: number, height: number, viewBox: string, paths: Ico
   return PathIcon
 }
 
+/** 统一线框图标工厂：viewBox 24 缩放到 16px，圆角描边，补齐导航/设置里的功能性差异。 */
+const makeOutlineIcon = (paths: string[]) =>
+  makePathIcon(
+    16,
+    16,
+    '0 0 24 24',
+    paths.map((d) => ({
+      d,
+      fill: 'none',
+      stroke: 'currentColor',
+      strokeWidth: 1.8,
+      strokeLinecap: 'round',
+      strokeLinejoin: 'round',
+    }))
+  )
+
 export const IconCheckOutline16 = makePathIcon(16, 16, '0 0 16 16', [
   {
     d: 'M15.0498 3.92579L8.49512 12.3818C8.25774 12.6881 8.04517 12.9645 7.84668 13.1689C7.63957 13.3823 7.38732 13.5841 7.04492 13.6719C6.86373 13.7183 6.6757 13.7346 6.48926 13.7197C6.13666 13.6915 5.8528 13.5355 5.6123 13.3604C5.38201 13.1926 5.12573 12.9567 4.83984 12.6953L1.03125 9.21289L1.96875 8.1875L5.77734 11.6699C6.08684 11.9529 6.27773 12.1249 6.43066 12.2363C6.50183 12.2882 6.54699 12.3135 6.57324 12.3252C6.58525 12.3305 6.59269 12.3322 6.5957 12.333C6.59802 12.3336 6.59961 12.334 6.59961 12.334C6.63317 12.3367 6.66758 12.3335 6.7002 12.3252C6.7002 12.3252 6.70211 12.3251 6.7041 12.3242C6.70698 12.3229 6.71348 12.319 6.72461 12.3115C6.74849 12.2956 6.78843 12.2642 6.84961 12.2012C6.98138 12.0654 7.13957 11.8628 7.39648 11.5313L13.9502 3.07422L15.0498 3.92579Z',
@@ -184,6 +200,92 @@ export const IconLoadingOutline16 = () => {
 export const IconMenuOutline20 = makePathIcon(20, 20, '0 0 20 20', [
   { d: 'M17.2027 4.90034V6.43655H2.79724V4.90034H17.2027Z', fill: 'currentColor' },
   { d: 'M10.9603 13.0634V14.5996H2.79724V13.0634H10.9603Z', fill: 'currentColor' },
+])
+
+export const IconGhostOutline16 = makeOutlineIcon([
+  'M5 20v-9a7 7 0 0 1 14 0v9l-2.4-1.8-2.4 1.8-2.2-1.8-2.2 1.8L7.4 18.2 5 20z',
+  'M9 11h2',
+  'M13 11h2',
+])
+
+export const IconUsersOutline16 = makeOutlineIcon([
+  'M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2',
+  'M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8z',
+  'M22 21v-2a4 4 0 0 0-3-3.87',
+  'M16 3.13a4 4 0 0 1 0 7.75',
+])
+
+export const IconAppsOutline16 = makeOutlineIcon([
+  'M4 4h6v6H4z',
+  'M14 4h6v6h-6z',
+  'M4 14h6v6H4z',
+  'M14 14h6v6h-6z',
+])
+
+export const IconBookOutline16 = makeOutlineIcon([
+  'M4 19.5A2.5 2.5 0 0 1 6.5 17H20',
+  'M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z',
+])
+
+export const IconClockOutline16 = makeOutlineIcon([
+  'M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20z',
+  'M12 6v6l4 2',
+])
+
+export const IconShieldOutline16 = makeOutlineIcon([
+  'M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z',
+  'M9 12l2 2 4-4',
+])
+
+export const IconDatabaseOutline16 = makeOutlineIcon([
+  'M4 5c0-1.66 3.58-3 8-3s8 1.34 8 3-3.58 3-8 3-8-1.34-8-3z',
+  'M4 5v7c0 1.66 3.58 3 8 3s8-1.34 8-3V5',
+  'M4 12v7c0 1.66 3.58 3 8 3s8-1.34 8-3v-7',
+])
+
+export const IconCalendarOutline16 = makeOutlineIcon([
+  'M5 4h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z',
+  'M16 2v4',
+  'M8 2v4',
+  'M3 10h18',
+])
+
+export const IconCardsOutline16 = makeOutlineIcon([
+  'M8 7h11a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2z',
+  'M16 3H5a2 2 0 0 0-2 2v11',
+  'M10 12h6',
+  'M10 16h4',
+])
+
+export const IconScanOutline16 = makeOutlineIcon([
+  'M4 8V5a1 1 0 0 1 1-1h3',
+  'M16 4h3a1 1 0 0 1 1 1v3',
+  'M20 16v3a1 1 0 0 1-1 1h-3',
+  'M8 20H5a1 1 0 0 1-1-1v-3',
+  'M7 9h10',
+  'M7 13h7',
+])
+
+export const IconRssOutline16 = makeOutlineIcon([
+  'M5 12a7 7 0 0 1 7 7',
+  'M5 5a14 14 0 0 1 14 14',
+  'M5 19h.01',
+])
+
+export const IconSunOutline16 = makeOutlineIcon([
+  'M12 17a5 5 0 1 0 0-10 5 5 0 0 0 0 10z',
+  'M12 1v2',
+  'M12 21v2',
+  'M4.22 4.22l1.42 1.42',
+  'M18.36 18.36l1.42 1.42',
+  'M1 12h2',
+  'M21 12h2',
+  'M4.22 19.78l1.42-1.42',
+  'M18.36 5.64l1.42-1.42',
+])
+
+export const IconMoonOutline16 = makeOutlineIcon([
+  'M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z',
 ])
 
 export const IconFolderOutline16 = makePathIcon(16, 16, '0 0 16 16', [

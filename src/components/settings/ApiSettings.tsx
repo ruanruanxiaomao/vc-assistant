@@ -21,6 +21,9 @@ import {
   setConfirmAgentGenerate,
   AGENT_MAX_ROUND_OPTIONS,
   setSearchApiKey,
+  setTavilyApiKey,
+  setBraveSearchApiKey,
+  setSearxngUrl,
   setTtsBaseUrl,
   setTtsModel,
   setTtsProvider,
@@ -39,6 +42,7 @@ import {
 } from '../../services/settings.js'
 import type { useApiKeyEditor } from './ApiKeyField.js'
 import { ApiKeyConfirm, ApiKeyField } from './ApiKeyField.js'
+import { AgentPermissionSettings } from './AgentPermissionSettings.js'
 import styles from './ApiSettings.module.css'
 
 type ApiKeyEditor = ReturnType<typeof useApiKeyEditor>
@@ -444,16 +448,24 @@ export const VoiceSettings = () => {
 export const AgentSettings = () => {
   const settings = useSettings()
   const [searchKey, setSearchKey] = useState(settings.searchApiKey ?? '')
+  const [tavilyKey, setTavilyKey] = useState(settings.tavilyApiKey ?? '')
+  const [braveKey, setBraveKey] = useState(settings.braveSearchApiKey ?? '')
+  const [searxngUrl, setSearxngUrlValue] = useState(settings.searxngUrl)
 
   useEffect(() => setSearchKey(settings.searchApiKey ?? ''), [settings.searchApiKey])
+  useEffect(() => setTavilyKey(settings.tavilyApiKey ?? ''), [settings.tavilyApiKey])
+  useEffect(() => setBraveKey(settings.braveSearchApiKey ?? ''), [settings.braveSearchApiKey])
+  useEffect(() => setSearxngUrlValue(settings.searxngUrl), [settings.searxngUrl])
 
   return (
     <div className={styles.form}>
+      <AgentPermissionSettings />
       <Section
         title="搜索与 Agent"
-        description="OpenCode Go 不提供 OpenCode 客户端的 websearch 工具；填写 DeepSeek Key 后，智能搜索会先用 DeepSeek 搜索，再把结果交给当前模型。"
+        description="联网搜索按 DeepSeek → Tavily → Brave → SearXNG 顺序尝试，失败自动降级；OpenCode Go 等不内置搜索的接口填写任一搜索源即可获得联网上下文。"
       >
-        <Field label="DeepSeek 搜索 API Key（可选）">
+        <div className={styles.groupTitle}>联网搜索源（按顺序降级，均可留空）</div>
+        <Field label="DeepSeek 搜索 API Key">
           <input
             type="password"
             value={searchKey}
@@ -464,8 +476,42 @@ export const AgentSettings = () => {
             spellCheck={false}
           />
         </Field>
+        <Field label="Tavily API Key">
+          <input
+            type="password"
+            value={tavilyKey}
+            onChange={(event) => setTavilyKey(event.target.value)}
+            onBlur={() => setTavilyApiKey(tavilyKey.trim() || null)}
+            placeholder="tvly-...，可留空"
+            autoComplete="off"
+            spellCheck={false}
+          />
+        </Field>
+        <Field label="Brave Search API Key">
+          <input
+            type="password"
+            value={braveKey}
+            onChange={(event) => setBraveKey(event.target.value)}
+            onBlur={() => setBraveSearchApiKey(braveKey.trim() || null)}
+            placeholder="Brave Search API 订阅 Token，可留空"
+            autoComplete="off"
+            spellCheck={false}
+          />
+        </Field>
+        <Field
+          label="SearXNG 地址"
+          hint="仅支持公网 https，或本机回环 http://127.0.0.1 / localhost；不需要 Key。"
+        >
+          <input
+            value={searxngUrl}
+            onChange={(event) => setSearxngUrlValue(event.target.value)}
+            onBlur={() => setSearxngUrl(searxngUrl.trim())}
+            placeholder="https://searx.example.com"
+            spellCheck={false}
+          />
+        </Field>
         <div className={styles.hint}>
-          不填时：DeepSeek 官方协议可直接联网；OpenCode Go / 其他兼容接口只能靠模型自身能力。
+          全部留空时：DeepSeek 官方协议仍可用内置联网；其他兼容接口只能靠模型自身能力。
         </div>
         <label className={styles.checkbox}>
           <input

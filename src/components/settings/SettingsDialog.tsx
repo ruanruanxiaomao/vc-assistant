@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react'
 import {
   IconCode16,
   IconDarkOutline16,
-  IconDataOutline16,
+  IconDatabaseOutline16,
   IconDownloadOutline16,
   IconEditOutline16,
   IconFollowsystemOutline16,
@@ -16,6 +16,7 @@ import {
   IconPalette16,
   IconSearchOutline16,
   IconSettingsOutline16,
+  IconShieldOutline16,
   IconSparkles16,
   IconThinkOutline16,
   IconUploadOutline14,
@@ -27,6 +28,15 @@ import {
   importHistory,
 } from '../../services/chat/backup.js'
 import { useChatStore } from '../../services/chat/store.js'
+import {
+  exportFullSnapshot,
+  hasPreRestoreSnapshot,
+  importFullSnapshot,
+  readFullSnapshotFile,
+  summarizeFullSnapshot,
+  undoLastFullSnapshotRestore,
+  type FullSnapshotFile,
+} from '../../services/backup/fullBackup.js'
 import { saveBlobToDownloads } from '../../services/web/downloads.js'
 import { pickDocumentFileAsFile } from '../../services/systemAccess/phoneFiles.js'
 import { regionCodes, getRegionName, provinces } from '../../services/location.js'
@@ -50,6 +60,7 @@ import { AgentSettings, ModelSettings, VoiceSettings } from './ApiSettings.js'
 import { PersonaSettings } from './PersonaSettings.js'
 import { ProfileSettings } from './ProfileSettings.js'
 import { MemorySettings } from './MemorySettings.js'
+import { ReferenceSettings } from './ReferenceSettings.js'
 import { DeviceSettings } from './DeviceSettings.js'
 import { SkillSettings } from './SkillSettings.js'
 import { McpSettings } from './McpSettings.js'
@@ -72,10 +83,10 @@ const sections: { value: SettingsSection; label: string; icon: ReactNode }[] = [
   { value: 'model', label: '文本模型', icon: <IconSettingsOutline16 /> },
   { value: 'voice', label: '语音', icon: <IconMicOutline16 /> },
   { value: 'agent', label: '搜索与 Agent', icon: <IconSearchOutline16 /> },
-  { value: 'device', label: '设备与权限', icon: <IconDataOutline16 /> },
+  { value: 'device', label: '设备与权限', icon: <IconShieldOutline16 /> },
   { value: 'skills', label: '技能设置', icon: <IconCode16 /> },
   { value: 'mcp', label: 'MCP 工具', icon: <IconLinkOutline16 /> },
-  { value: 'data', label: '数据管理', icon: <IconDataOutline16 /> },
+  { value: 'data', label: '数据管理', icon: <IconDatabaseOutline16 /> },
 ]
 
 const SettingsContent = ({
@@ -154,6 +165,8 @@ const SettingsContent = ({
               <>
                 <ImportHistory historyImport={historyImport} disabled={historyBusy} />
                 <ExportHistory disabled={historyBusy} />
+                <FullSnapshotBackup disabled={historyBusy} />
+                <ReferenceSettings />
                 <SettingCell
                   label={t('deleteAllSessions')}
                   status={null}
@@ -636,6 +649,237 @@ const ImportHistory = ({
         </>
       }
     />
+  )
+}
+
+/**
+ * 全量快照备份/恢复（vc-backup-v1.json）：
+ * 导出不含 API Key/Token；导入先校验 Schema，确认后自动本地预备份并原子替换，支持一键撤销上次恢复。
+ */
+const FullSnapshotBackup = ({ disabled }: { disabled: boolean }) => {
+  const inputRef = useRef<HTMLInputElement>(null)
+  const busyRef = useRef(false)
+  const [busy, setBusy] = useState(false)
+  const [exporting, setExporting] = useState(false)
+  const [pending, setPending] = useState<{ snapshot: FullSnapshotFile; fileName: string } | null>(
+    null
+  )
+  const [exportDesc, setExportDesc] = useState(
+    '包含会话、长期记忆、项目、闪卡、备考计划、自定义技能与非敏感设置（不含 API Key 与附件原件）'
+  )
+  const [importDesc, setImportDesc] = useState(
+    '覆盖本地会话、记忆、闪卡与计划；保留本机 API Key/Token 与已有附件原件，恢复前自动备份'
+  )
+  const [canUndo, setCanUndo] = useState(false)
+
+  useEffect(() => {
+    void hasPreRestoreSnapshot()
+      .then(setCanUndo)
+      .catch(() => setCanUndo(false))
+  }, [])
+
+  const onExport = async () => {
+    if (busyRef.current) {
+      return
+    }
+    busyRef.current = true
+    setExporting(true)
+    try {
+      const { name, blob } = await exportFullSnapshot()
+      if (Capacitor.isNativePlatform() && Capacitor.isPluginAvailable('AgentTools')) {
+        const saved = await saveBlobToDownloads(name, blob)
+        showToast(`全量备份已保存：${saved.path}`)
+      } else {
+        const url = URL.createObjectURL(blob)
+        const link = document.createElement('a')
+        link.href = url
+        link.download = name
+        link.click()
+        setTimeout(() => URL.revokeObjectURL(url), 10_000)
+      }
+    } catch (error) {
+      setExportDesc(`全量备份导出失败：${error instanceof Error ? error.message : String(error)}`)
+    } finally {
+      busyRef.current = false
+      setExporting(false)
+    }
+  }
+
+  const handleFile = async (file: File) => {
+    try {
+      const snapshot = await readFullSnapshotFile(file)
+      setPending({ snapshot, fileName: file.name || 'vc-backup-v1.json' })
+      setImportDesc('覆盖本地会话、记忆、闪卡与计划；保留本机 API Key/Token 与已有附件原件，恢复前自动备份')
+    } catch (error) {
+      setImportDesc(`备份文件校验未通过（未修改任何数据）：${error instanceof Error ? error.message : String(error)}`)
+    }
+  }
+
+  const onPickFile = async () => {
+    if (Capacitor.isNativePlatform() && Capacitor.isPluginAvailable('FileAccess')) {
+      try {
+        const file = await pickDocumentFileAsFile([
+          'application/json',
+          'text/plain',
+          'application/octet-stream',
+        ])
+        if (file) {
+          await handleFile(file)
+        }
+      } catch (error) {
+        setImportDesc(`无法读取所选文件：${error instanceof Error ? error.message : String(error)}`)
+      }
+      return
+    }
+    inputRef.current?.click()
+  }
+
+  const confirmImport = async () => {
+    if (!pending || busyRef.current) {
+      return
+    }
+    busyRef.current = true
+    setBusy(true)
+    const target = pending
+    setPending(null)
+    try {
+      await importFullSnapshot(target.snapshot)
+      setCanUndo(await hasPreRestoreSnapshot())
+      setImportDesc(`已恢复「${target.fileName}」中的数据；本机 API Key 保持不变，如需还原可点下方撤销恢复。`)
+      showToast('全量快照恢复完成')
+    } catch (error) {
+      setImportDesc(`恢复失败：${error instanceof Error ? error.message : String(error)}`)
+    } finally {
+      busyRef.current = false
+      setBusy(false)
+    }
+  }
+
+  const onUndo = async () => {
+    if (busyRef.current) {
+      return
+    }
+    busyRef.current = true
+    setBusy(true)
+    try {
+      await undoLastFullSnapshotRestore()
+      setImportDesc('已撤销上次恢复，本地数据已回到恢复前状态。')
+      showToast('已撤销上次全量恢复')
+    } catch (error) {
+      setImportDesc(`撤销恢复失败：${error instanceof Error ? error.message : String(error)}`)
+    } finally {
+      busyRef.current = false
+      setBusy(false)
+    }
+  }
+
+  const summary = pending ? summarizeFullSnapshot(pending.snapshot) : null
+  const isBusy = busy || exporting
+
+  return (
+    <>
+      <SettingCell
+        label="导出全量备份"
+        description={exportDesc}
+        status={null}
+        action={
+          <Button
+            variant="outlined"
+            size="m"
+            className={styles.cellButton}
+            aria-busy={exporting}
+            disabled={disabled || isBusy}
+            onClick={() => void onExport()}
+          >
+            {exporting ? <IconLoadingOutline16 /> : <IconDownloadOutline16 />}
+            {exporting ? '导出中' : '导出 JSON'}
+          </Button>
+        }
+      />
+      <SettingCell
+        label="恢复全量备份"
+        description={importDesc}
+        status={null}
+        action={
+          <div className={styles.locationSelectors}>
+            {canUndo ? (
+              <Button
+                variant="outlined"
+                size="m"
+                disabled={disabled || isBusy}
+                onClick={() => void onUndo()}
+              >
+                撤销上次恢复
+              </Button>
+            ) : null}
+            <Button
+              variant="outlined"
+              size="m"
+              className={clsx(styles.cellButton, styles.uploadButton)}
+              aria-busy={busy}
+              disabled={disabled || isBusy}
+              onClick={() => void onPickFile()}
+            >
+              {busy ? <IconLoadingOutline16 /> : <IconUploadOutline14 />}
+              {busy ? '恢复中' : '选择备份'}
+            </Button>
+          </div>
+        }
+      />
+      <input
+        ref={inputRef}
+        type="file"
+        accept=".json,application/json"
+        hidden
+        onChange={(event) => {
+          const file = event.target.files?.[0]
+          event.target.value = ''
+          if (file) {
+            void handleFile(file)
+          }
+        }}
+      />
+      {pending && summary ? (
+        <Modal
+          title="确认恢复全量备份？"
+          className={styles.importConfirm}
+          onClose={() => {
+            if (!busy) {
+              setPending(null)
+            }
+          }}
+          footer={
+            <div className={styles.deleteActions} aria-busy={busy}>
+              <Button variant="outlined" size="m" autoFocus disabled={busy} onClick={() => setPending(null)}>
+                取消
+              </Button>
+              <Button
+                variant="dangerOutlined"
+                size="m"
+                disabled={busy}
+                onClick={() => void confirmImport()}
+              >
+                {busy ? '恢复中…' : '确认恢复'}
+              </Button>
+            </div>
+          }
+        >
+          <div className={styles.importConfirmText}>
+            <div>文件：{pending.fileName}</div>
+            <div>导出时间：{new Date(summary.exportedAt).toLocaleString('zh-CN')}</div>
+            <div>
+              内容：{summary.sessionCount} 个会话（{summary.messageCount} 条消息）、{summary.memoryCount}{' '}
+              条长期记忆、{summary.projectCount} 个项目、{summary.flashcardCount} 张闪卡、
+              {summary.planCount} 份备考计划、{summary.customSkillCount} 个自定义技能。
+            </div>
+            <div>
+              恢复会替换本地现有会话、项目、长期记忆、闪卡与备考计划，并应用快照中的非敏感设置与自定义技能。本机已保存的
+              API Key / Token 与图片附件原件不会被清除。恢复前会自动保存一份本地预备份，可在恢复后点击「撤销上次恢复」还原。
+            </div>
+          </div>
+        </Modal>
+      ) : null}
+    </>
   )
 }
 

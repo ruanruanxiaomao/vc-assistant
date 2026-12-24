@@ -23,19 +23,17 @@
   padding: 0;
   border: none;
   border-radius: 50%;
-  background: var(--dsw-alias-button-primary-fill);
-  color: var(--dsw-alias-label-primary-foreground);
+  background: var(--button-primary-bg);
+  color: var(--button-primary-text);
   cursor: pointer;
-  box-shadow:
-    0 8px 22px color-mix(in srgb, var(--accent) 32%, transparent),
-    inset 0 1px 0 color-mix(in srgb, #ffffff 28%, transparent);
+  box-shadow: var(--button-primary-shadow);
   transition:
     background 0.2s ease,
     box-shadow 0.2s ease,
     transform 0.15s cubic-bezier(0.22, 1, 0.36, 1);
 
   &:hover {
-    background: var(--dsw-alias-button-primary-hover);
+    background: var(--button-primary-hover);
   }
 
   &:active {

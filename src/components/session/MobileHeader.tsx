@@ -10,6 +10,7 @@ import { SkillButton } from '../chatInput/SkillButton.js'
 import { AutoReadToggle } from './AutoReadToggle.js'
 import { BrowserPaneToggle } from '../browser/BrowserPane.js'
 import { SessionWorkspaceButton } from './SessionWorkspaceButton.js'
+import { pauseBrowserOverlay } from '../../services/web/browserPane.js'
 import styles from './MobileHeader.module.css'
 
 /** 移动端顶栏：左侧菜单，中间模型切换，右侧新对话与折叠的更多功能。 */
@@ -20,6 +21,13 @@ export const MobileHeader = ({ sessionId }: { sessionId: string | null }) => {
   useEffect(() => {
     setMenuOpen(false)
   }, [sessionId])
+
+  useEffect(() => {
+    if (!menuOpen) {
+      return
+    }
+    return pauseBrowserOverlay()
+  }, [menuOpen])
 
   return (
     <div className={styles.header}>
@@ -59,7 +67,7 @@ export const MobileHeader = ({ sessionId }: { sessionId: string | null }) => {
             role="menu"
             aria-label="更多功能"
             hidden={!menuOpen}
-            onClickCapture={() => setMenuOpen(false)}
+            onClick={() => setMenuOpen(false)}
           >
             <AutoReadToggle />
             <BrowserPaneToggle sessionId={sessionId} />

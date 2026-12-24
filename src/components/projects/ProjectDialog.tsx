@@ -1,7 +1,12 @@
 import { useEffect, useState } from 'react'
 import { useTranslate } from '../../i18n/index.js'
-import { createProjectSession, selectSession, useChatStore } from '../../services/chat/store.js'
-import type { Project } from '../../services/chat/types.js'
+import {
+  createProjectSession,
+  removeSession,
+  selectSession,
+  useChatStore,
+} from '../../services/chat/store.js'
+import type { Project, SessionSummary } from '../../services/chat/types.js'
 import {
   createProject,
   removeProject,
@@ -14,6 +19,7 @@ import { WorkspaceMountsPanel } from '../workspace/WorkspaceMountsPanel.js'
 import { WorkspacePathPicker } from './WorkspacePathPicker.js'
 import { Button } from '../base/Button.js'
 import { Modal } from '../base/Modal.js'
+import { showToast } from '../base/toastState.js'
 import { closeProjectDialog, useProjectDialog } from './projectDialogState.js'
 import styles from './ProjectDialog.module.css'
 
@@ -45,6 +51,8 @@ const ProjectDialogContent = ({ project }: { project: Project | null }) => {
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
   const [confirmDelete, setConfirmDelete] = useState(false)
+  const [deletingSession, setDeletingSession] = useState<SessionSummary | null>(null)
+  const [deleteSessionPending, setDeleteSessionPending] = useState(false)
   const sessions = useChatStore((state) => state.sessions)
   const projectSessions = project
     ? sessions.filter((session) => session.projectId === project.id)
@@ -158,34 +166,35 @@ const ProjectDialogContent = ({ project }: { project: Project | null }) => {
   }
 
   return (
-    <Modal
-      title={project ? project.name : t('newProject')}
-      onClose={closeProjectDialog}
-      closable
-      className={styles.dialog}
-      mainClassName={styles.main}
-      footer={
-        project ? (
-          <>
-            <Button variant="outlined" onClick={closeProjectDialog}>
-              {t('close')}
-            </Button>
-            <Button disabled={busy || !name.trim()} onClick={() => void save()}>
-              {t('projectSave')}
-            </Button>
-          </>
-        ) : (
-          <>
-            <Button variant="outlined" onClick={closeProjectDialog}>
-              {t('cancel')}
-            </Button>
-            <Button disabled={busy || !name.trim()} onClick={() => void create()}>
-              {busy ? t('projectCreating') : t('newProject')}
-            </Button>
-          </>
-        )
-      }
-    >
+    <>
+      <Modal
+        title={project ? project.name : t('newProject')}
+        onClose={closeProjectDialog}
+        closable
+        className={styles.dialog}
+        mainClassName={styles.main}
+        footer={
+          project ? (
+            <>
+              <Button variant="outlined" onClick={closeProjectDialog}>
+                {t('close')}
+              </Button>
+              <Button disabled={busy || !name.trim()} onClick={() => void save()}>
+                {t('projectSave')}
+              </Button>
+            </>
+          ) : (
+            <>
+              <Button variant="outlined" onClick={closeProjectDialog}>
+                {t('cancel')}
+              </Button>
+              <Button disabled={busy || !name.trim()} onClick={() => void create()}>
+                {busy ? t('projectCreating') : t('newProject')}
+              </Button>
+            </>
+          )
+        }
+      >
       <div className={styles.fields}>
         <label className={styles.field}>
           <span>{t('projectName')}</span>
@@ -234,19 +243,32 @@ const ProjectDialogContent = ({ project }: { project: Project | null }) => {
               <p className={styles.empty}>{t('projectEmptySessions')}</p>
             ) : (
               <div className={styles.sessionList}>
-                {projectSessions.map((session) => (
-                  <button
-                    key={session.id}
-                    type="button"
-                    className={styles.sessionItem}
-                    onClick={() => {
-                      selectSession(session.id)
-                      closeProjectDialog()
-                    }}
-                  >
-                    {session.title || t('untitledChat')}
-                  </button>
-                ))}
+                {projectSessions.map((session) => {
+                  const title = session.title || t('untitledChat')
+                  return (
+                    <div className={styles.sessionRow} key={session.id}>
+                      <button
+                        type="button"
+                        className={styles.sessionItem}
+                        onClick={() => {
+                          selectSession(session.id)
+                          closeProjectDialog()
+                        }}
+                      >
+                        {title}
+                      </button>
+                      <Button
+                        size="s"
+                        variant="dangerOutlined"
+                        aria-label={`${t('delete')} ${title}`}
+                        disabled={busy}
+                        onClick={() => setDeletingSession(session)}
+                      >
+                        {t('delete')}
+                      </Button>
+                    </div>
+                  )
+                })}
               </div>
             )}
           </section>
@@ -361,6 +383,52 @@ const ProjectDialogContent = ({ project }: { project: Project | null }) => {
           </section>
         </>
       ) : null}
-    </Modal>
+      </Modal>
+
+      {deletingSession ? (
+        <Modal
+          title={t('deleteSessionModalContentTitle')}
+          onClose={() => {
+            if (!deleteSessionPending) {
+              setDeletingSession(null)
+            }
+          }}
+          footer={
+            <>
+              <Button
+                variant="outlined"
+                disabled={deleteSessionPending}
+                onClick={() => setDeletingSession(null)}
+              >
+                {t('cancel')}
+              </Button>
+              <Button
+                variant="danger"
+                disabled={deleteSessionPending}
+                onClick={async () => {
+                  if (deleteSessionPending) {
+                    return
+                  }
+                  setDeleteSessionPending(true)
+                  try {
+                    if (await removeSession(deletingSession.id)) {
+                      setDeletingSession(null)
+                    } else {
+                      showToast({ key: 'sessionDeleteFailed', type: 'error' })
+                    }
+                  } finally {
+                    setDeleteSessionPending(false)
+                  }
+                }}
+              >
+                {t('delete')}
+              </Button>
+            </>
+          }
+        >
+          {t('deleteSessionWithFilesDescription')}
+        </Modal>
+      ) : null}
+    </>
   )
 }

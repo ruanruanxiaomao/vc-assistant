@@ -20,7 +20,7 @@
 .heading h3 {
   margin: 0;
   color: var(--text-primary);
-  font-family: var(--dsw-font-family-heading);
+  font-family: var(--dsw-font-family);
   font-size: 22px;
   line-height: 28px;
   font-weight: 500;
@@ -80,7 +80,7 @@
 
 .modes button small {
   color: var(--text-muted);
-  font-size: 10.5px;
+  font-size: 12px;
   line-height: 15px;
 }
 
@@ -163,7 +163,7 @@
   justify-content: space-between;
   gap: 10px;
   color: var(--text-muted);
-  font-size: 10.5px;
+  font-size: 12px;
 }
 
 .type {
@@ -194,7 +194,7 @@
   background: transparent;
   color: var(--text-secondary);
   font: inherit;
-  font-size: 10.5px;
+  font-size: 12px;
   cursor: pointer;
 }
 
@@ -208,7 +208,7 @@
   border-radius: 10px;
   background: var(--accent-soft);
   color: var(--text-secondary);
-  font-size: 11px;
+  font-size: 12px;
   line-height: 17px;
 }
 

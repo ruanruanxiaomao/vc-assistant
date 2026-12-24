@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom'
 import clsx from 'clsx'
 import { useTranslate, type TranslationKey } from '../../i18n/index.js'
 import {
-  setDeepResearch,
+  setExpertMode,
   setThinkingLevel,
   useSettings,
   type ThinkingLevel,
@@ -45,11 +45,11 @@ const reasoningHint = (resolution?: ReasoningResolution) => {
   return `无推理参数 · 输出上限 ${formatTokens(resolution.outputTokens)}`
 }
 
-/** 思考模式选择器：一个入口里选择思考强度，或切换到深度研究（两者互斥）。 */
+/** 思考模式选择器：一个入口里选择思考强度，或切换到专家模式（两者互斥）。 */
 export const ThinkingStrengthSelector = () => {
   const t = useTranslate()
   const level = useSettings((state) => state.thinkingLevel)
-  const deepResearch = useSettings((state) => state.deepResearch)
+  const expertMode = useSettings((state) => state.expertMode)
   const model = useSettings((state) => state.apiModel)
   const baseUrl = useSettings((state) => state.apiBaseUrl)
   const apiProtocol = useSettings((state) => state.apiProtocol)
@@ -66,7 +66,7 @@ export const ThinkingStrengthSelector = () => {
   >(open, { side: 'top', align: 'start', offset: 8 })
   useDismiss(open, [anchorRef, floatingRef], () => setOpen(false))
   const current = levels.find((item) => item.value === level) ?? levels[2]
-  const triggerLabel = deepResearch ? t('deepResearch') : t(current.label)
+  const triggerLabel = expertMode ? t('expertMode') : t(current.label)
 
   useEffect(() => {
     let cancelled = false
@@ -96,11 +96,11 @@ export const ThinkingStrengthSelector = () => {
       <button
         ref={anchorRef}
         type="button"
-        className={clsx(styles.trigger, (deepResearch || level !== 'off') && styles.active)}
+        className={clsx(styles.trigger, (expertMode || level !== 'off') && styles.active)}
         aria-haspopup="listbox"
         aria-expanded={open}
         aria-label={`${t('thinkingMode')}: ${triggerLabel}`}
-        title={deepResearch ? t('deepResearchTooltip') : reasoningHint(resolutions[level])}
+        title={expertMode ? t('expertModeTooltip') : reasoningHint(resolutions[level])}
         onClick={() => setOpen((value) => !value)}
       >
         <IconThinkOutline16 />
@@ -117,7 +117,7 @@ export const ThinkingStrengthSelector = () => {
             >
               <div className={styles.title}>{t('thinkingStrength')}</div>
               {levels.map((item) => {
-                const selected = !deepResearch && item.value === level
+                const selected = !expertMode && item.value === level
                 return (
                   <button
                     key={item.value}
@@ -126,7 +126,7 @@ export const ThinkingStrengthSelector = () => {
                     aria-selected={selected}
                     className={clsx(styles.option, selected && styles.selected)}
                     onClick={() => {
-                      setDeepResearch(false)
+                      setExpertMode(false)
                       setThinkingLevel(item.value)
                       setOpen(false)
                     }}
@@ -146,18 +146,18 @@ export const ThinkingStrengthSelector = () => {
               <button
                 type="button"
                 role="option"
-                aria-selected={deepResearch}
-                className={clsx(styles.option, deepResearch && styles.selected)}
+                aria-selected={expertMode}
+                className={clsx(styles.option, expertMode && styles.selected)}
                 onClick={() => {
-                  setDeepResearch(true)
+                  setExpertMode(true)
                   setOpen(false)
                 }}
               >
                 <span className={styles.optionText}>
-                  <strong>{t('deepResearch')}</strong>
-                  <small>{t('deepResearchDesc')}</small>
+                  <strong>{t('expertMode')}</strong>
+                  <small>{t('expertModeDesc')}</small>
                 </span>
-                {deepResearch ? <IconCheckOutline16 /> : null}
+                {expertMode ? <IconCheckOutline16 /> : null}
               </button>
             </div>,
             document.body

@@ -3,28 +3,58 @@
   min-height: 0;
   display: flex;
   flex-direction: column;
+  overflow-x: hidden;
   overflow-y: auto;
   scrollbar-gutter: stable both-edges;
   scrollbar-color: var(--scroll-color) transparent;
   scrollbar-width: none;
 }
 
+/* 选中回答后浮出的深墨书签：暖白字、铜色引号，落定前有轻微上浮。 */
 .quoteBubble {
   position: fixed;
   z-index: 60;
-  padding: 5px 12px;
-  border: 1px solid var(--border-hairline);
-  border-radius: 999px;
-  background: var(--bg-elevated);
-  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.16);
-  color: var(--accent);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px 6px 10px;
+  border: 1px solid color-mix(in srgb, var(--ink-float-text) 14%, transparent);
+  border-radius: 9px;
+  background: var(--ink-float);
+  box-shadow: var(--shadow-lift);
+  color: var(--ink-float-text);
   font: inherit;
   font-size: 12px;
   font-weight: 600;
   line-height: 18px;
+  letter-spacing: 0.04em;
   transform: translate(-50%, -100%);
   cursor: pointer;
   user-select: none;
+  animation: quote-in 0.18s var(--ease-editorial, cubic-bezier(0.22, 1, 0.36, 1)) both;
+
+  &::before {
+    color: var(--ink-float-accent);
+    content: '\201C';
+    font-family: Georgia, 'Times New Roman', serif;
+    font-size: 19px;
+    font-weight: 700;
+    line-height: 1;
+    transform: translateY(2px);
+  }
+}
+
+@keyframes quote-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, calc(-100% + 5px)) scale(0.96);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .quoteBubble {
+    animation: none;
+  }
 }
 
 .container::-webkit-scrollbar,

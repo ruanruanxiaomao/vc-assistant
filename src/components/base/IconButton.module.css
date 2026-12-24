@@ -21,13 +21,13 @@
   }
 
   &:active:not(:disabled) {
-    background-color: var(--dsw-alias-interactive-bg-hover);
+    background-color: var(--bg-hover);
     transform: scale(0.94);
   }
 
   @media (hover: hover) {
     &:hover:not(:disabled) {
-      background-color: var(--dsw-alias-interactive-bg-hover);
+      background-color: var(--bg-hover);
     }
   }
 
@@ -37,7 +37,7 @@
 
   &:disabled {
     cursor: not-allowed;
-    color: var(--dsw-alias-label-caption);
+    color: var(--text-caption);
   }
 }
 
@@ -62,9 +62,9 @@
 }
 
 .tertiary {
-  color: var(--dsw-alias-label-tertiary);
+  color: var(--text-muted);
 }
 
 .primary {
-  color: var(--dsw-alias-label-primary);
+  color: var(--text-primary);
 }

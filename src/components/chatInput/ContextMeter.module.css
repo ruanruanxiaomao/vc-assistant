@@ -15,7 +15,7 @@
   background: none;
   color: var(--text-muted);
   font: inherit;
-  font-size: 10.5px;
+  font-size: 12px;
   line-height: 16px;
   white-space: nowrap;
   cursor: pointer;
@@ -69,6 +69,6 @@
 @media not all and (min-width: 600px) {
   .meter {
     max-width: 100%;
-    font-size: 10px;
+    font-size: 12px;
   }
 }

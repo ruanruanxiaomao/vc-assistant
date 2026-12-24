@@ -43,7 +43,14 @@
   h1,
   h2,
   h3 {
-    margin: 32px 0 16px 0;
+    text-wrap: balance;
+  }
+  h1,
+  h2 {
+    margin: 32px 0 12px 0;
+  }
+  h3 {
+    margin: 26px 0 10px 0;
   }
 }
 .ds-markdown {
@@ -51,7 +58,10 @@
   h5,
   h6,
   .ds-markdown-paragraph {
-    margin: 16px 0;
+    margin: 14px 0;
+  }
+  .ds-markdown-paragraph {
+    text-wrap: pretty;
   }
 }
 
@@ -167,50 +177,101 @@
 }
 
 .ds-markdown hr {
+  position: relative;
   display: block;
-  border: none;
   height: 1px;
-  margin: 32px 0;
-  background: var(--dsw-alias-border-l2);
+  margin: 36px auto;
+  border: none;
+  background: linear-gradient(
+    to right,
+    transparent,
+    var(--border-hairline) 18%,
+    var(--border-hairline) calc(50% - 14px),
+    transparent calc(50% - 14px),
+    transparent calc(50% + 14px),
+    var(--border-hairline) calc(50% + 14px),
+    var(--border-hairline) 82%,
+    transparent
+  );
+}
+
+.ds-markdown hr::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 4px;
+  height: 4px;
+  border-radius: 1px;
+  background: color-mix(in srgb, var(--accent) 72%, var(--text-muted));
+  transform: translate(-50%, -50%) rotate(45deg);
 }
 
 .ds-markdown blockquote {
-  border-left: 2px solid var(--dsw-alias-label-caption);
-  margin: 16px 0 0;
-  padding-left: 14px;
+  margin: 20px 0;
+  padding: 12px 18px 13px 20px;
+  border: none;
+  border-left: 2px solid color-mix(in srgb, var(--accent) 55%, var(--border-hairline));
+  border-radius: 0 10px 10px 0;
+  background: color-mix(in srgb, var(--bg-think) 78%, transparent);
+  color: color-mix(in srgb, var(--text-primary) 86%, var(--text-secondary));
+  font-family: var(--dsw-font-family-heading);
+  font-size: calc(16px * var(--ui-font-scale));
+  line-height: 1.78;
+  letter-spacing: 0.015em;
+
+  em,
+  i {
+    font-style: italic;
+  }
+
+  .ds-markdown-paragraph {
+    margin: 6px 0;
+  }
 }
 
 .ds-markdown table {
   border-collapse: collapse;
   width: max-content;
   max-width: max-content;
+  font-variant-numeric: tabular-nums;
 }
 .ds-markdown th {
-  text-align: start;
   padding: 10px 16px;
-  border-bottom: 1px solid var(--dsw-alias-border-l3);
   border-top: none;
+  border-bottom: 1px solid var(--border-hairline);
+  background: color-mix(in srgb, var(--accent) 5%, transparent);
+  color: var(--text-primary);
   font: var(--dsw-font-markdown-table-head);
+  text-align: start;
   max-width: 320px;
   max-width: min(30vw, 320px);
   min-width: 100px;
 }
 .ds-markdown th:first-child {
-  padding-left: 0;
+  padding-left: 14px;
+  border-top-left-radius: 8px;
+}
+.ds-markdown th:last-child {
+  padding-right: 14px;
+  border-top-right-radius: 8px;
 }
 .ds-markdown td {
   padding: 10px 16px;
-  border-bottom: 1px solid var(--dsw-alias-border-l2);
+  border-bottom: 1px solid color-mix(in srgb, var(--border-hairline) 72%, transparent);
   font: var(--dsw-font-markdown-table);
   max-width: 320px;
   max-width: min(30vw, 320px);
   min-width: 100px;
 }
 .ds-markdown td:first-child {
-  padding-left: 0;
+  padding-left: 14px;
 }
 .ds-markdown td:last-child {
-  padding-right: 0;
+  padding-right: 14px;
+}
+.ds-markdown tbody tr:last-child td {
+  border-bottom: none;
 }
 
 .ds-markdown pre {
@@ -256,7 +317,18 @@
   overflow-x: auto;
   overflow-y: hidden;
   max-width: 100%;
-  padding: 4px;
+  padding: 10px 12px;
+  border: 1px solid var(--border-hairline);
+  border-radius: 8px;
+  background: var(--bg-elevated);
+}
+
+/* 桌面宽屏只限正文段落与列表项阅读行宽，避免长行串行；代码块与表格保留全宽 */
+@media (min-width: 1024px) {
+  .ds-markdown p,
+  .ds-markdown li {
+    max-width: 72ch;
+  }
 }
 
 .ds-markdown > * .ds-markdown-math {
@@ -317,7 +389,7 @@
   white-space: nowrap;
 
   background: var(--dsw-alias-markdown-placeholder);
-  font: 500 9px/14px var(--ds-font-family-code);
+  font: 500 12px/16px var(--ds-font-family-code);
   color: var(--dsw-alias-label-tertiary);
 
   display: inline-flex;
@@ -372,8 +444,35 @@
   word-break: break-all;
 }
 
+.markdown-table-frame {
+  position: relative;
+  margin: 18px 0;
+
+  &::before,
+  &::after {
+    content: '';
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    z-index: 1;
+    width: 16px;
+    pointer-events: none;
+  }
+
+  &::before {
+    left: 0;
+    background: linear-gradient(to right, var(--bg-app) 15%, transparent);
+  }
+
+  &::after {
+    right: 0;
+    background: linear-gradient(to left, var(--bg-app) 15%, transparent);
+  }
+}
+
 .markdown-table-wrapper {
   overflow-x: auto;
+  overscroll-behavior-x: contain;
 }
 
 .md-code-block-switch {
@@ -621,47 +720,45 @@
   line-height: 1.68;
 }
 
-/* 流式追加片段淡入 */
+/* 流式追加片段：极轻的落纸渐显，不做位移。 */
 .ds-stream-fade {
-  animation: ds-stream-fade-in 0.32s cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: ds-stream-fade-in 0.18s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 @keyframes ds-stream-fade-in {
   from {
     opacity: 0;
-    filter: blur(2.5px);
   }
   to {
     opacity: 1;
-    filter: blur(0);
   }
 }
 
-/* 流式正文末尾的内联光标（不再单独占一行） */
+/* 流式正文末尾：4px 暖铜呼吸圆点光标。 */
 .ds-markdown-streaming > :is(p, h1, h2, h3, h4, h5, h6):last-child::after,
 .ds-markdown-streaming > :is(ul, ol):last-child > li:last-child > :is(p):last-child::after,
 .ds-markdown-streaming > blockquote:last-child > :is(p):last-child::after,
 .ds-markdown-streaming > .ds-callout:last-child > .ds-callout-body > :is(p):last-child::after {
   content: '';
   display: inline-block;
-  width: 2px;
-  height: 1.05em;
-  margin-left: 3px;
-  border-radius: 2px;
-  vertical-align: -0.16em;
-  background: var(--accent);
-  animation: ds-stream-caret 1.15s ease-in-out infinite;
+  width: 4px;
+  height: 4px;
+  margin-left: 4px;
+  border-radius: 50%;
+  vertical-align: 0.08em;
+  background: color-mix(in srgb, var(--accent) 78%, transparent);
+  animation: ds-stream-caret 1.1s ease-in-out infinite;
 }
 
 @keyframes ds-stream-caret {
   0%,
   100% {
-    opacity: 0.22;
-    transform: scaleY(0.85);
+    opacity: 0.28;
+    transform: scale(0.82);
   }
   50% {
-    opacity: 1;
-    transform: scaleY(1);
+    opacity: 0.95;
+    transform: scale(1);
   }
 }
 
@@ -675,5 +772,118 @@
   .ds-markdown-streaming > .ds-callout:last-child > .ds-callout-body > :is(p):last-child::after {
     animation: none;
     opacity: 0.85;
+    transform: none;
+  }
+}
+
+/* 宽屏页边目录：标题像刻度一样竖排，当前段落由铜色短线点亮。 */
+.ds-markdown-frame {
+  position: relative;
+}
+
+.ds-markdown-frame h2,
+.ds-markdown-frame h3 {
+  scroll-margin-top: 76px;
+}
+
+.ds-markdown-margin-toc {
+  display: none;
+  position: absolute;
+  top: 10px;
+  left: calc(100% + 24px);
+  width: 136px;
+  max-height: calc(100dvh - 190px);
+  flex-direction: column;
+  gap: 1px;
+  padding: 2px 0 8px;
+  overflow-y: auto;
+  scrollbar-width: none;
+
+  &::-webkit-scrollbar {
+    display: none;
+  }
+}
+
+.ds-markdown-margin-toc-label {
+  margin-bottom: 7px;
+  padding-bottom: 7px;
+  border-bottom: 1px solid color-mix(in srgb, var(--border-hairline) 82%, transparent);
+  color: var(--text-muted);
+  font-family: var(--ds-font-family-code);
+  font-size: 9px;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+}
+
+.ds-markdown-toc-item {
+  display: grid;
+  grid-template-columns: 12px minmax(0, 1fr);
+  align-items: start;
+  gap: 6px;
+  width: 100%;
+  padding: 4px 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: 11.5px;
+  line-height: 1.5;
+  text-align: left;
+  cursor: pointer;
+  transition: color 0.2s ease;
+
+  &:hover {
+    color: var(--text-primary);
+  }
+
+  &:focus-visible {
+    border-radius: 4px;
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+
+  &[data-depth='3'] {
+    padding-left: 9px;
+    font-size: 10.5px;
+  }
+
+  &[data-active='true'] {
+    color: var(--accent);
+    font-weight: 500;
+  }
+}
+
+.ds-markdown-toc-tick {
+  width: 7px;
+  height: 1px;
+  margin-top: 8px;
+  background: color-mix(in srgb, var(--text-muted) 45%, transparent);
+  transition:
+    width 0.22s cubic-bezier(0.22, 1, 0.36, 1),
+    background-color 0.2s ease;
+}
+
+.ds-markdown-toc-item[data-active='true'] .ds-markdown-toc-tick {
+  width: 12px;
+  height: 2px;
+  margin-top: 7px;
+  background: var(--accent);
+}
+
+.ds-markdown-toc-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+@media (min-width: 1400px) {
+  .ds-markdown-frame-has-toc .ds-markdown-margin-toc {
+    display: flex;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ds-markdown-toc-item,
+  .ds-markdown-toc-tick {
+    transition: none;
   }
 }

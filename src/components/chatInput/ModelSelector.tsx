@@ -9,14 +9,27 @@ import {
 } from '../base/icons.js'
 import { openSettings } from '../settings/settingsDialogState.js'
 import { showToast } from '../base/toastState.js'
-import { profileDifficultyLabel, setActiveModel, useSettings } from '../../services/settings.js'
+import {
+  profileDifficultyLabel,
+  setActiveModel,
+  setMcpModel,
+  useSettings,
+} from '../../services/settings.js'
+import { resolveMcpModelAvailability } from '../../services/mcp/model.js'
 import styles from './ModelSelector.module.css'
 
 export const ModelSelector = ({ compact = false }: { compact?: boolean } = {}) => {
   const profiles = useSettings((state) => state.modelProfiles)
   const activeId = useSettings((state) => state.activeModelId)
   const apiProtocol = useSettings((state) => state.apiProtocol)
+  const mcpModel = useSettings((state) => state.mcpModel)
+  const mcpEnabled = useSettings((state) => state.mcpEnabled)
+  const mcpServers = useSettings((state) => state.mcpServers)
   const active = profiles.find((profile) => profile.id === activeId) ?? profiles[0]
+  const mcpActive = Boolean(mcpModel)
+  const mcpUnavailable =
+    mcpModel !== null &&
+    resolveMcpModelAvailability(mcpModel, mcpEnabled, mcpServers).status === 'disabled'
   const triggerRef = useRef<HTMLButtonElement>(null)
   const menuRef = useRef<HTMLDivElement>(null)
   const [open, setOpen] = useState(false)
@@ -110,8 +123,16 @@ export const ModelSelector = ({ compact = false }: { compact?: boolean } = {}) =
           <IconClawd64 />
         </span>
         <span className={styles.text}>
-          <span className={styles.name}>{active.name || active.model}</span>
-          <span className={styles.meta}>{profileDifficultyLabel(active.difficulty)}</span>
+          <span className={styles.name}>
+            {mcpActive ? mcpModel?.modelName : active.name || active.model}
+          </span>
+          <span className={styles.meta}>
+            {mcpActive
+              ? mcpUnavailable
+                ? 'MCP · 不可用（MCP 已关闭或服务器停用）'
+                : 'MCP · 电脑端模型'
+              : profileDifficultyLabel(active.difficulty)}
+          </span>
         </span>
         <span className={styles.chevron}>
           <IconChevronDownOutline14 />
@@ -127,32 +148,59 @@ export const ModelSelector = ({ compact = false }: { compact?: boolean } = {}) =
             >
               <div className={styles.menuTitle}>选择模型与协议</div>
               <div className={styles.options}>
-                {profiles.map((profile) => (
+                {mcpActive && mcpModel ? (
                   <button
-                    key={profile.id}
                     type="button"
                     role="option"
-                    aria-selected={profile.id === activeId}
-                    className={clsx(styles.option, profile.id === activeId && styles.selected)}
+                    aria-selected
+                    className={clsx(styles.option, styles.selected)}
                     onClick={() => {
-                      setActiveModel(profile.id)
                       setOpen(false)
-                      showToast(`已切换至 ${profile.name || profile.model}`)
+                      openSettings('mcp')
                     }}
                   >
                     <span className={styles.optionText}>
-                      <span className={styles.optionName}>{profile.name || profile.model}</span>
+                      <span className={styles.optionName}>{mcpModel.modelName}</span>
                       <span className={styles.optionMeta}>
-                        {profile.model} ·{' '}
-                        {apiProtocol === 'deepseek' ? 'DeepSeek 协议' : 'OpenAI 兼容'}
+                        {mcpUnavailable
+                          ? 'MCP 模型 · 当前不可用（MCP 已关闭或服务器停用）'
+                          : 'MCP 模型 · 由电脑端 MCP 服务器提供'}
                       </span>
-                      <span className={styles.optionBadge}>
-                        {profileDifficultyLabel(profile.difficulty)}
-                      </span>
+                      <span className={styles.optionBadge}>MCP</span>
                     </span>
-                    {profile.id === activeId ? <IconCheckOutline16 /> : null}
+                    <IconCheckOutline16 />
                   </button>
-                ))}
+                ) : null}
+                {profiles.map((profile) => {
+                  const selected = !mcpActive && profile.id === activeId
+                  return (
+                    <button
+                      key={profile.id}
+                      type="button"
+                      role="option"
+                      aria-selected={selected}
+                      className={clsx(styles.option, selected && styles.selected)}
+                      onClick={() => {
+                        setMcpModel(null)
+                        setActiveModel(profile.id)
+                        setOpen(false)
+                        showToast(`已切换至 ${profile.name || profile.model}`)
+                      }}
+                    >
+                      <span className={styles.optionText}>
+                        <span className={styles.optionName}>{profile.name || profile.model}</span>
+                        <span className={styles.optionMeta}>
+                          {profile.model} ·{' '}
+                          {apiProtocol === 'deepseek' ? 'DeepSeek 协议' : 'OpenAI 兼容'}
+                        </span>
+                        <span className={styles.optionBadge}>
+                          {profileDifficultyLabel(profile.difficulty)}
+                        </span>
+                      </span>
+                      {selected ? <IconCheckOutline16 /> : null}
+                    </button>
+                  )
+                })}
               </div>
               <button
                 type="button"

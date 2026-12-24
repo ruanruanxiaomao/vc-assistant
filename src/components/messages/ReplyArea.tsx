@@ -67,18 +67,28 @@ const LiveDuration = ({ startedAt }: { startedAt?: number }) => {
 /** 折叠状态下跟随最新内容的单行滚动预览（左缘渐隐） */
 const RollingPreview = ({ text }: { text: string }) => {
   const ref = useRef<HTMLDivElement>(null)
+  const latest = useRef(text)
+  const [shown, setShown] = useState(text)
+  latest.current = text
+  // 每 200ms 最多刷新一次预览，避免文本高速到达时像乱码一样狂跳。
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      setShown((current) => (current === latest.current ? current : latest.current))
+    }, 200)
+    return () => window.clearInterval(timer)
+  }, [])
   useEffect(() => {
     const el = ref.current
     if (el) {
       el.scrollLeft = el.scrollWidth
     }
-  }, [text])
+  }, [shown])
   if (!text) {
     return null
   }
   return (
     <div ref={ref} className={styles.rollingPreview} aria-hidden="true">
-      {text}
+      {shown}
     </div>
   )
 }
@@ -145,10 +155,15 @@ export const ReplyArea = memo(function ReplyArea({
       setOpen(true)
       return
     }
-    if (hasResponse && !autoCollapsed.current) {
+    if (!hasResponse || autoCollapsed.current) {
+      return
+    }
+    // 流程结束后先停留一拍，让用户看清最后一步，再平滑收起为一行摘要。
+    const timer = window.setTimeout(() => {
       autoCollapsed.current = true
       setOpen(false)
-    }
+    }, 380)
+    return () => window.clearTimeout(timer)
   }, [streaming, hasResponse])
 
   if (view.steps.length === 0) {
@@ -203,44 +218,46 @@ export const ReplyArea = memo(function ReplyArea({
           <IconChevronDownOutline14 />
         </span>
       </div>
-      {open ? (
-        <div className={styles.processBody}>
-          {groups.map((group, index) => {
-            const hasFollowing = index < groups.length - 1 || hasResponse
-            if (group.type === 'tools' && group.steps.length > 1) {
+      <div className={clsx(styles.collapse, open && styles.collapseOpen)}>
+        <div className={styles.collapseInner}>
+          <div className={styles.processBody}>
+            {groups.map((group, index) => {
+              const hasFollowing = index < groups.length - 1 || hasResponse
+              if (group.type === 'tools' && group.steps.length > 1) {
+                return (
+                  <div className={styles.group} key={group.steps[0].key}>
+                    <ToolGroupSection steps={group.steps} />
+                  </div>
+                )
+              }
+              const step = group.type === 'tools' ? group.steps[0] : group.step
               return (
-                <div className={styles.group} key={group.steps[0].key}>
-                  <ToolGroupSection steps={group.steps} />
-                </div>
-              )
-            }
-            const step = group.type === 'tools' ? group.steps[0] : group.step
-            return (
-              <div className={styles.group} key={stepKey(step, group.index)}>
-                {step.type === 'thinking' ? (
-                  <ThinkingSection
-                    step={step}
-                    message={message}
-                    streaming={streaming}
-                    hasFollowing={hasFollowing}
-                    embedded
-                  />
-                ) : (
-                  <div className={styles.steps}>
-                    <StepItem
+                <div className={styles.group} key={stepKey(step, group.index)}>
+                  {step.type === 'thinking' ? (
+                    <ThinkingSection
                       step={step}
                       message={message}
-                      sources={view.sources}
                       streaming={streaming}
-                      isLast={group.index === view.steps.length - 1}
+                      hasFollowing={hasFollowing}
+                      embedded
                     />
-                  </div>
-                )}
-              </div>
-            )
-          })}
+                  ) : (
+                    <div className={styles.steps}>
+                      <StepItem
+                        step={step}
+                        message={message}
+                        sources={view.sources}
+                        streaming={streaming}
+                        isLast={group.index === view.steps.length - 1}
+                      />
+                    </div>
+                  )}
+                </div>
+              )
+            })}
+          </div>
         </div>
-      ) : null}
+      </div>
     </div>
   )
 })
@@ -294,10 +311,14 @@ const ThinkingSection = ({
   const preview = previewTextOf(content)
 
   useEffect(() => {
-    if (!active && hasFollowing && !autoCollapsed.current) {
+    if (active || !hasFollowing || autoCollapsed.current) {
+      return
+    }
+    const timer = window.setTimeout(() => {
       autoCollapsed.current = true
       setOpen(false)
-    }
+    }, 380)
+    return () => window.clearTimeout(timer)
   }, [active, hasFollowing])
 
   // 展开且仍在生成时自动跟随到底部；用户向上翻看后暂停跟随，回到底部附近再恢复。
@@ -375,26 +396,28 @@ const ThinkingSection = ({
           <IconChevronDownOutline14 />
         </span>
       </div>
-      {open ? (
-        <div
-          ref={contentRef}
-          className={clsx(
-            styles.thinkingContent,
-            'ds-think-content',
-            active && styles.thinkingContentActive
-          )}
-          aria-label={t('thinkingContent')}
-          onScroll={handleScroll}
-        >
-          <Markdown
-            content={content}
-            loading={active}
-            cacheKey={`${message.id}-${step.key}`}
-            disableLink
-            onRender={handleRendered}
-          />
+      <div className={clsx(styles.collapse, open && styles.collapseOpen)}>
+        <div className={styles.collapseInner}>
+          <div
+            ref={contentRef}
+            className={clsx(
+              styles.thinkingContent,
+              'ds-think-content',
+              active && styles.thinkingContentActive
+            )}
+            aria-label={t('thinkingContent')}
+            onScroll={handleScroll}
+          >
+            <Markdown
+              content={content}
+              loading={active}
+              cacheKey={`${message.id}-${step.key}`}
+              disableLink
+              onRender={handleRendered}
+            />
+          </div>
         </div>
-      ) : null}
+      </div>
     </section>
   )
 }
@@ -405,7 +428,12 @@ const ToolGroupSection = ({ steps }: { steps: AgentToolStep[] }) => {
   const active = steps.some((step) => step.status === 'wip')
   const [open, setOpen] = useState(active)
   useEffect(() => {
-    setOpen(active)
+    if (active) {
+      setOpen(true)
+      return
+    }
+    const timer = window.setTimeout(() => setOpen(false), 380)
+    return () => window.clearTimeout(timer)
   }, [active])
   const summary = steps.at(-1)?.text ?? ''
   const title = active
@@ -441,13 +469,15 @@ const ToolGroupSection = ({ steps }: { steps: AgentToolStep[] }) => {
           <IconChevronDownOutline14 />
         </span>
       </div>
-      {open ? (
-        <div className={styles.toolGroupBody}>
-          {steps.map((step, index) => (
-            <AgentToolRow key={step.key} step={step} isLast={index === steps.length - 1} />
-          ))}
+      <div className={clsx(styles.collapse, open && styles.collapseOpen)}>
+        <div className={styles.collapseInner}>
+          <div className={styles.toolGroupBody}>
+            {steps.map((step, index) => (
+              <AgentToolRow key={step.key} step={step} isLast={index === steps.length - 1} />
+            ))}
+          </div>
         </div>
-      ) : null}
+      </div>
     </section>
   )
 }

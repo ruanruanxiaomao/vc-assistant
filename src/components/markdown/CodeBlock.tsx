@@ -31,7 +31,7 @@ const svgShellDocument = (source: string) => {
   return withPreviewCsp(
     `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">` +
       `<meta name="viewport" content="width=device-width, initial-scale=1">` +
-      `<style>html,body{margin:0;height:100%;background:#fff;display:flex;align-items:center;justify-content:center}` +
+      `<style>html,body{margin:0;height:100%;background:transparent;display:flex;align-items:center;justify-content:center}` +
       `body>svg{max-width:100%;max-height:100%;width:auto;height:auto}</style></head><body>${svg}</body></html>`
   )
 }

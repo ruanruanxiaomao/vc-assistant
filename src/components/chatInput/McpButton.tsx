@@ -53,6 +53,7 @@ export const McpButton = ({ compact = false }: { compact?: boolean }) => {
         aria-label="MCP 外部工具"
         aria-haspopup="dialog"
         aria-expanded={open}
+        title="MCP 外部工具"
         onClick={() => setOpen(true)}
       >
         <IconLinkOutline16 />

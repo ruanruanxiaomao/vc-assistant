@@ -6,7 +6,7 @@
   min-height: 0;
   flex-direction: column;
   overflow: hidden;
-  background-color: transparent;
+  background-color: var(--bg-app);
   color: var(--text-primary);
 }
 
@@ -17,8 +17,7 @@
   gap: 18px;
   padding: 22px 28px 18px;
   border-bottom: 1px solid var(--line);
-  background-color: color-mix(in srgb, var(--bg-app) 62%, transparent);
-  backdrop-filter: blur(var(--glass-blur)) saturate(1.4);
+  background-color: var(--bg-app);
 }
 
 .back {
@@ -65,9 +64,9 @@
   margin: 0;
   font-family: var(--dsw-font-family-heading);
   font-size: 26px;
-  font-weight: 600;
-  line-height: 1.22;
-  letter-spacing: -0.015em;
+  font-weight: 500;
+  line-height: 1.24;
+  letter-spacing: 0.01em;
 }
 
 .description {
@@ -87,7 +86,7 @@
 
 .withCollapsedSider .header,
 .withCollapsedSider .scrollArea {
-  padding-left: 132px;
+  padding-left: var(--collapsed-page-offset);
 }
 
 .scrollArea {
@@ -121,7 +120,7 @@
 
   .description {
     margin-top: 4px;
-    font-size: 11.5px;
+    font-size: 12px;
     line-height: 17px;
   }
 

@@ -107,3 +107,45 @@
     }
   }
 }
+
+/* 思考正文流式末尾：更淡一档的 4px 呼吸铜点，思考结束后随 loading 类移除而消失。 */
+.ds-think-content .ds-markdown-streaming > :is(p, h1, h2, h3, h4, h5, h6):last-child::after,
+.ds-think-content
+  .ds-markdown-streaming
+  > :is(ul, ol):last-child
+  > li:last-child
+  > :is(p):last-child::after,
+.ds-think-content .ds-markdown-streaming > blockquote:last-child > :is(p):last-child::after {
+  width: 4px;
+  height: 4px;
+  margin-left: 4px;
+  vertical-align: 0.08em;
+  background: color-mix(in srgb, var(--accent) 62%, transparent);
+  animation: think-dot-breathe 1.1s ease-in-out infinite;
+}
+
+@keyframes think-dot-breathe {
+  0%,
+  100% {
+    opacity: 0.26;
+    transform: scale(0.82);
+  }
+  50% {
+    opacity: 0.9;
+    transform: scale(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ds-think-content .ds-markdown-streaming > :is(p, h1, h2, h3, h4, h5, h6):last-child::after,
+  .ds-think-content
+    .ds-markdown-streaming
+    > :is(ul, ol):last-child
+    > li:last-child
+    > :is(p):last-child::after,
+  .ds-think-content .ds-markdown-streaming > blockquote:last-child > :is(p):last-child::after {
+    animation: none;
+    opacity: 0.8;
+    transform: none;
+  }
+}

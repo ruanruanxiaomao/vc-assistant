@@ -20,7 +20,7 @@
 .heading h3 {
   margin: 0;
   color: var(--text-primary);
-  font-family: var(--dsw-font-family-heading);
+  font-family: var(--dsw-font-family);
   font-size: 22px;
   line-height: 28px;
   font-weight: 500;
@@ -99,7 +99,7 @@
   border-radius: 10px;
   background: var(--accent-soft);
   color: var(--text-secondary);
-  font-size: 11px;
+  font-size: 12px;
   line-height: 17px;
 }
 

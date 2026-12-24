@@ -64,8 +64,9 @@ export const SkillButton = ({
   const selectedCount = useMemo(
     () =>
       enabled
-        ? skills.filter((skill) => skill.enabled && !skill.autoload && selected.includes(skill.name))
-            .length
+        ? skills.filter(
+            (skill) => skill.enabled && !skill.autoload && selected.includes(skill.name)
+          ).length
         : 0,
     [enabled, selected, skills]
   )
@@ -91,6 +92,7 @@ export const SkillButton = ({
         aria-label="选择引用技能"
         aria-haspopup="dialog"
         aria-expanded={open}
+        title="选择引用技能"
         onClick={() => {
           setQuery('')
           setOpen(true)
@@ -131,7 +133,8 @@ export const SkillButton = ({
           }
         >
           <div className={picker.explanation}>
-            开启的技能会由 AI 根据消息自动选择是否使用；内置通用技能默认直接进入上下文，无需勾选引用。
+            开启的技能会由 AI
+            根据消息自动选择是否使用；内置通用技能默认直接进入上下文，无需勾选引用。
             勾选“引用”后，本对话会立即加载该技能的完整指令；关闭或停用的技能不会进入上下文。
           </div>
 

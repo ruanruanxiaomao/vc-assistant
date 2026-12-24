@@ -559,7 +559,8 @@ const Input = ({ sessionId }: { sessionId: string | null }) => {
     if (!sendMessage(sessionId)) {
       return
     }
-    const anchor = textareaRef.current?.closest('[class*="shell"]') ?? textareaRef.current
+    const anchor =
+      textareaRef.current?.closest('[data-clawd-composer="true"]') ?? textareaRef.current
     const rect = anchor?.getBoundingClientRect()
     if (rect) {
       launchCourier(rect.left + rect.width / 2, rect.top + rect.height / 2)
@@ -767,6 +768,7 @@ const Input = ({ sessionId }: { sessionId: string | null }) => {
       </div>
       <div
         className={styles.shell}
+        data-clawd-composer="true"
         data-typing={text.trim() ? 'true' : 'false'}
         data-launching={launching ? 'true' : 'false'}
       >

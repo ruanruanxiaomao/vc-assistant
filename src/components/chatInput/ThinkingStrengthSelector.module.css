@@ -80,7 +80,7 @@
 .title {
   padding: 6px 8px 8px;
   color: var(--text-muted);
-  font-size: 10px;
+  font-size: 12px;
   font-weight: 600;
   letter-spacing: 0.05em;
 }
@@ -128,13 +128,13 @@
 
 .optionText small {
   color: var(--text-muted);
-  font-size: 10.5px;
+  font-size: 12px;
   line-height: 15px;
 }
 
 .optionText .budget {
   color: var(--accent);
-  font-size: 10px;
+  font-size: 12px;
   line-height: 14px;
 }
 

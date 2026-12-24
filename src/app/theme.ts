@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from 'react'
 import { useSettings, type FontSize, type ThemePreference } from '../services/settings.js'
 
-export type Theme = 'light' | 'dark' | 'ocean'
+export type Theme = 'light' | 'dark'
 
 const query = window.matchMedia('(prefers-color-scheme: dark)')
 
@@ -28,14 +28,22 @@ const syncPageBackground = () => {
   document.querySelector('meta[name="theme-color"]')?.setAttribute('content', backgroundColor)
 }
 
+let lastPointer: { x: number; y: number } | null = null
+window.addEventListener(
+  'pointerdown',
+  (event) => {
+    lastPointer = { x: event.clientX, y: event.clientY }
+  },
+  { capture: true, passive: true }
+)
+
 /** 同步页面主题、根画布背景和支持 theme-color 的浏览器栏。 */
-const applyTheme = (theme: Theme) => {
+const commitTheme = (theme: Theme) => {
   const body = document.body
   // 主题切换帧禁用过渡，使页面颜色同步更新
   body.classList.add('change-theme')
   body.classList.toggle('dark', theme === 'dark')
   body.classList.toggle('light', theme === 'light')
-  body.classList.toggle('ocean', theme === 'ocean')
   body.setAttribute('data-theme', theme)
   if (theme === 'dark') {
     body.setAttribute('data-ds-dark-theme', 'dark')
@@ -52,13 +60,37 @@ const applyTheme = (theme: Theme) => {
   }, 0)
 }
 
+type ViewTransitionDocument = Document & {
+  startViewTransition?: (update: () => void) => unknown
+}
+
 let appliedTheme: Theme | null = null
+
+/** 已有主题发生变化时，以最后触点为中心做一次柔和的墨色晕染；不支持则直接切换。 */
+const applyTheme = (theme: Theme) => {
+  const startViewTransition = (document as ViewTransitionDocument).startViewTransition
+  const animate =
+    appliedTheme !== null &&
+    typeof startViewTransition === 'function' &&
+    !window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  if (!animate) {
+    commitTheme(theme)
+    return
+  }
+  const origin = lastPointer ?? {
+    x: window.innerWidth / 2,
+    y: window.innerHeight / 2,
+  }
+  document.documentElement.style.setProperty('--theme-origin-x', `${origin.x}px`)
+  document.documentElement.style.setProperty('--theme-origin-y', `${origin.y}px`)
+  startViewTransition.call(document, () => commitTheme(theme))
+}
 
 const syncTheme = () => {
   const theme = resolveTheme(useSettings.getState().themePreference, getOsTheme())
   if (theme !== appliedTheme) {
-    appliedTheme = theme
     applyTheme(theme)
+    appliedTheme = theme
   }
 }
 

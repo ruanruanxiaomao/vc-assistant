@@ -1,5 +1,5 @@
 import clsx from 'clsx'
-import { useEffect, useId, useState } from 'react'
+import { useEffect, useId, useState, type CSSProperties } from 'react'
 import { Button } from '../base/Button.js'
 import { showToast } from '../base/toastState.js'
 import {
@@ -243,12 +243,23 @@ export const PlannerPanel = () => {
               <strong>{formatMinutes(activePlan.dailyMinutes)}</strong>
               <small>{activePlan.subjects.map((subject) => subject.name).join(' · ')}</small>
             </div>
-            <div className={styles.summaryCard}>
+            <div className={clsx(styles.summaryCard, styles.progressCard)}>
               <span>本周打卡</span>
               <strong>
                 {metrics.completedDays}/{metrics.studyDays} 天
               </strong>
               <small>完成率 {metrics.completionRate}%</small>
+              <span
+                className={styles.progressRing}
+                style={
+                  {
+                    '--ring-progress': `${Math.max(0, Math.min(100, metrics.completionRate)) * 3.6}deg`,
+                  } as CSSProperties
+                }
+                aria-hidden="true"
+              >
+                <span>{metrics.completionRate}%</span>
+              </span>
             </div>
             <div className={styles.summaryCard}>
               <span>实际学习</span>
@@ -522,4 +533,3 @@ export const PlannerPanel = () => {
     </section>
   )
 }
-

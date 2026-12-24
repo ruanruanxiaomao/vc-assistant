@@ -1,5 +1,5 @@
 .screen {
-  --call-accent: #e28567;
+  --call-accent: var(--palette-copper-400);
   position: fixed;
   z-index: 100;
   inset: 0;
@@ -10,11 +10,12 @@
   padding: calc(20px + env(safe-area-inset-top)) clamp(16px, 4vw, 32px)
     calc(26px + env(safe-area-inset-bottom));
   overflow: hidden;
-  color: #f4f2ec;
+  color: var(--palette-cream-50);
   background:
-    radial-gradient(ellipse at 50% 43%, rgba(226, 133, 103, 0.15), transparent 34%),
-    radial-gradient(circle at 14% 10%, rgba(167, 139, 250, 0.1), transparent 32%),
-    radial-gradient(circle at 88% 82%, rgba(56, 189, 248, 0.07), transparent 31%), #0b0d14;
+    radial-gradient(ellipse at 50% 43%, rgba(224, 130, 98, 0.15), transparent 34%),
+    radial-gradient(circle at 14% 10%, rgba(143, 170, 126, 0.08), transparent 32%),
+    radial-gradient(circle at 88% 82%, rgba(223, 156, 82, 0.07), transparent 31%),
+    var(--palette-charcoal-950);
   font-family: var(--dsw-font-family);
   -webkit-tap-highlight-color: transparent;
   user-select: none;
@@ -38,10 +39,10 @@
   display: inline-flex;
   align-items: center;
   min-height: 34px;
-  border: 1px solid rgba(255, 255, 255, 0.1);
+  border: 1px solid rgba(255, 240, 225, 0.1);
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.07);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
+  background: rgba(255, 240, 225, 0.07);
+  box-shadow: inset 0 1px 0 rgba(255, 240, 225, 0.04);
   backdrop-filter: blur(14px);
   -webkit-backdrop-filter: blur(14px);
   white-space: nowrap;
@@ -50,7 +51,7 @@
 .statusPill {
   gap: 8px;
   padding: 6px 12px;
-  color: rgba(244, 242, 236, 0.86);
+  color: rgba(241, 236, 226, 0.86);
   font-size: 12px;
   font-weight: 500;
 }
@@ -60,21 +61,21 @@
   height: 7px;
   flex-shrink: 0;
   border-radius: 50%;
-  color: #34d399;
+  color: var(--palette-sage-400);
   background: currentColor;
   box-shadow: 0 0 10px currentColor;
   animation: dot-pulse 1.8s ease-in-out infinite;
 
   &[data-state='transcribing'] {
-    color: #38bdf8;
+    color: var(--palette-gold-400);
   }
 
   &[data-state='thinking'] {
-    color: #a78bfa;
+    color: var(--palette-copper-400);
   }
 
   &[data-state='speaking'] {
-    color: #fbbf24;
+    color: var(--palette-gold-400);
   }
 
   &[data-state='error'] {
@@ -82,7 +83,7 @@
   }
 
   &[data-state='muted'] {
-    color: #94a3b8;
+    color: var(--text-muted);
     box-shadow: none;
     animation: none;
   }
@@ -100,13 +101,13 @@
 }
 
 .separator {
-  color: rgba(255, 255, 255, 0.32);
+  color: rgba(255, 240, 225, 0.32);
 }
 
 .timer {
-  color: rgba(255, 255, 255, 0.68);
+  color: rgba(255, 240, 225, 0.68);
   font-family: var(--ds-font-family-code);
-  font-size: 11.5px;
+  font-size: 12px;
   font-variant-numeric: tabular-nums;
   letter-spacing: 0.02em;
 }
@@ -114,8 +115,8 @@
 .brandBadge {
   gap: 8px;
   padding: 5px 12px 5px 8px;
-  color: rgba(244, 242, 236, 0.78);
-  font-size: 11.5px;
+  color: rgba(241, 236, 226, 0.78);
+  font-size: 12px;
   font-weight: 500;
 }
 
@@ -184,7 +185,7 @@
 
 .userSubtitle {
   min-height: 20px;
-  color: rgba(244, 242, 236, 0.62);
+  color: rgba(241, 236, 226, 0.62);
   font-size: 13px;
   font-style: italic;
   line-height: 20px;
@@ -192,14 +193,14 @@
 
 .assistantSubtitle {
   min-height: 24px;
-  color: #f4f2ec;
+  color: var(--palette-cream-50);
   font-size: 15px;
   font-weight: 500;
   line-height: 24px;
 }
 
 .placeholder {
-  color: rgba(244, 242, 236, 0.42);
+  color: rgba(241, 236, 226, 0.42);
 }
 
 .error {
@@ -209,7 +210,7 @@
   border-radius: 10px;
   background: rgba(248, 113, 113, 0.08);
   color: #fca5a5;
-  font-size: 11.5px;
+  font-size: 12px;
   line-height: 18px;
 }
 
@@ -233,11 +234,11 @@
   flex-shrink: 0;
   place-items: center;
   padding: 0;
-  border: 1px solid rgba(255, 255, 255, 0.13);
+  border: 1px solid rgba(255, 240, 225, 0.13);
   border-radius: 50%;
-  background: rgba(255, 255, 255, 0.09);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06);
-  color: #f4f2ec;
+  background: rgba(255, 240, 225, 0.09);
+  box-shadow: inset 0 1px 0 rgba(255, 240, 225, 0.06);
+  color: var(--palette-cream-50);
   font: inherit;
   cursor: pointer;
   transition:
@@ -254,8 +255,8 @@
 
   &:hover:not(:disabled) {
     transform: translateY(-2px);
-    border-color: rgba(255, 255, 255, 0.22);
-    background: rgba(255, 255, 255, 0.15);
+    border-color: rgba(255, 240, 225, 0.22);
+    background: rgba(255, 240, 225, 0.15);
   }
 
   &:active:not(:disabled) {
@@ -263,7 +264,7 @@
   }
 
   &:focus-visible {
-    outline: 2px solid #f2b095;
+    outline: 2px solid var(--palette-copper-300);
     outline-offset: 4px;
   }
 
@@ -274,40 +275,40 @@
 }
 
 .mutedButton {
-  border-color: rgba(226, 133, 103, 0.4);
-  background: rgba(226, 133, 103, 0.2);
-  color: #ffc2a8;
+  border-color: rgba(224, 130, 98, 0.4);
+  background: rgba(224, 130, 98, 0.2);
+  color: var(--palette-copper-200);
 }
 
 .sendButton {
-  border-color: rgba(56, 189, 248, 0.28);
-  background: rgba(56, 189, 248, 0.16);
-  box-shadow: 0 8px 26px rgba(56, 189, 248, 0.1);
-  color: #7dd3fc;
+  border-color: rgba(224, 130, 98, 0.3);
+  background: rgba(224, 130, 98, 0.16);
+  box-shadow: 0 8px 26px rgba(224, 130, 98, 0.12);
+  color: var(--palette-copper-300);
 
   &:hover:not(:disabled) {
-    border-color: rgba(125, 211, 252, 0.42);
-    background: rgba(56, 189, 248, 0.26);
+    border-color: rgba(237, 170, 141, 0.44);
+    background: rgba(224, 130, 98, 0.26);
   }
 }
 
 .interruptButton {
-  border-color: rgba(251, 191, 36, 0.28);
-  background: rgba(251, 191, 36, 0.15);
-  color: #fcd34d;
+  border-color: rgba(223, 156, 82, 0.28);
+  background: rgba(223, 156, 82, 0.15);
+  color: var(--palette-gold-400);
 
   &:hover:not(:disabled) {
-    border-color: rgba(251, 191, 36, 0.42);
-    background: rgba(251, 191, 36, 0.24);
+    border-color: rgba(223, 156, 82, 0.42);
+    background: rgba(223, 156, 82, 0.24);
   }
 }
 
 .hangupButton {
   width: 58px;
   height: 58px;
-  border-color: rgba(255, 255, 255, 0.16);
+  border-color: rgba(255, 240, 225, 0.16);
   background: #e5484d;
-  box-shadow: 0 10px 28px rgba(229, 72, 77, 0.28);
+  box-shadow: 0 10px 28px rgba(229, 72, 77, 0.32);
 
   svg {
     width: 24px;
@@ -316,7 +317,7 @@
   }
 
   &:hover:not(:disabled) {
-    border-color: rgba(255, 255, 255, 0.24);
+    border-color: rgba(255, 240, 225, 0.24);
     background: #f43f5e;
   }
 }
@@ -334,7 +335,7 @@
   .brandBadge {
     gap: 6px;
     min-height: 32px;
-    font-size: 11px;
+    font-size: 12px;
   }
 
   .statusPill {
@@ -399,6 +400,263 @@
   }
 
   .controlButton {
+    transition: none;
+  }
+}
+
+/* 暗房灯室：状态决定环境色温，背景像舞台灯一样缓慢呼吸并平滑换色。 */
+@property --ambient-core {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: rgba(224, 130, 98, 0.2);
+}
+
+@property --ambient-edge {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: rgba(143, 170, 126, 0.09);
+}
+
+@property --ambient-warm {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: rgba(223, 156, 82, 0.08);
+}
+
+.screen {
+  --ambient-core: rgba(224, 130, 98, 0.2);
+  --ambient-edge: rgba(143, 170, 126, 0.09);
+  --ambient-warm: rgba(223, 156, 82, 0.08);
+  isolation: isolate;
+  background: #14110e;
+  transition:
+    --ambient-core 1.2s ease,
+    --ambient-edge 1.2s ease,
+    --ambient-warm 1.2s ease;
+}
+
+.screen::before,
+.screen::after {
+  position: absolute;
+  z-index: 0;
+  inset: -12%;
+  content: '';
+  pointer-events: none;
+}
+
+.screen::before {
+  background:
+    radial-gradient(ellipse at 50% 43%, var(--ambient-core), transparent 37%),
+    radial-gradient(circle at 14% 10%, var(--ambient-edge), transparent 34%),
+    radial-gradient(circle at 88% 84%, var(--ambient-warm), transparent 34%);
+  filter: blur(6px);
+  animation: ambient-breathe 5.8s ease-in-out infinite alternate;
+  will-change: opacity, transform;
+}
+
+.screen::after {
+  background: radial-gradient(ellipse at center, transparent 48%, rgba(8, 6, 4, 0.56) 100%);
+}
+
+@keyframes ambient-breathe {
+  from {
+    opacity: 0.72;
+    transform: scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1.035);
+  }
+}
+
+.screen[data-state='listening'] {
+  --ambient-core: rgba(143, 170, 126, 0.22);
+  --ambient-edge: rgba(223, 156, 82, 0.07);
+  --ambient-warm: rgba(111, 143, 96, 0.07);
+}
+
+.screen[data-state='transcribing'] {
+  --ambient-core: rgba(223, 156, 82, 0.23);
+  --ambient-edge: rgba(143, 170, 126, 0.08);
+  --ambient-warm: rgba(224, 130, 98, 0.08);
+}
+
+.screen[data-state='thinking'] {
+  --ambient-core: rgba(224, 130, 98, 0.25);
+  --ambient-edge: rgba(223, 156, 82, 0.1);
+  --ambient-warm: rgba(143, 170, 126, 0.07);
+}
+
+.screen[data-state='thinking']::before {
+  animation-duration: 4s;
+}
+
+.screen[data-state='speaking'] {
+  --ambient-core: rgba(232, 170, 106, 0.26);
+  --ambient-edge: rgba(224, 130, 98, 0.13);
+  --ambient-warm: rgba(223, 156, 82, 0.12);
+}
+
+.screen[data-state='speaking']::before {
+  animation-duration: 2.6s;
+}
+
+.screen[data-state='error'] {
+  --ambient-core: rgba(190, 82, 70, 0.24);
+  --ambient-edge: rgba(190, 82, 70, 0.09);
+  --ambient-warm: rgba(144, 76, 62, 0.08);
+}
+
+.screen[data-state='muted'] {
+  --ambient-core: rgba(150, 142, 132, 0.1);
+  --ambient-edge: rgba(150, 142, 132, 0.04);
+  --ambient-warm: rgba(150, 142, 132, 0.03);
+}
+
+.screen[data-state='muted']::before {
+  animation: none;
+  opacity: 0.7;
+}
+
+.statusPill,
+.brandBadge {
+  border-color: rgba(255, 240, 225, 0.07);
+  background: rgba(20, 16, 13, 0.32);
+  box-shadow: none;
+}
+
+.subtitles {
+  position: relative;
+  z-index: 1;
+  max-width: min(620px, 92vw);
+  gap: 7px;
+  padding-inline: 10px;
+  text-shadow: 0 2px 16px rgba(8, 6, 4, 0.72);
+}
+
+.ghostSubtitle {
+  display: -webkit-box;
+  width: 100%;
+  overflow: hidden;
+  color: rgba(241, 236, 226, 0.34);
+  font-family: 'Songti SC', 'Noto Serif SC', 'STSong', Georgia, serif;
+  font-size: clamp(12px, 1.5vw, 14px);
+  font-style: italic;
+  line-height: 1.68;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  mask-image: linear-gradient(to bottom, transparent, #000 34%, #000 62%, transparent);
+  -webkit-mask-image: linear-gradient(to bottom, transparent, #000 34%, #000 62%, transparent);
+}
+
+.userSubtitle {
+  color: rgba(236, 222, 204, 0.66);
+  font-family: 'Songti SC', 'Noto Serif SC', 'STSong', Georgia, serif;
+  font-size: clamp(13px, 1.75vw, 16px);
+  font-style: italic;
+  line-height: 1.65;
+  letter-spacing: 0.02em;
+  transition:
+    opacity 0.4s ease,
+    color 0.4s ease;
+}
+
+.assistantSubtitle {
+  color: #fbf3e7;
+  font-family: 'Songti SC', 'Noto Serif SC', 'STSong', Georgia, serif;
+  font-size: clamp(19px, 2.7vw, 27px);
+  font-weight: 500;
+  line-height: 1.52;
+  letter-spacing: 0.015em;
+  text-wrap: balance;
+}
+
+.screen[data-state='thinking'] .userSubtitle,
+.screen[data-state='transcribing'] .userSubtitle {
+  opacity: 0.56;
+}
+
+.screen[data-state='speaking'] .userSubtitle {
+  opacity: 0.42;
+}
+
+.placeholder {
+  color: rgba(241, 236, 226, 0.4);
+}
+
+.controlButton {
+  width: 48px;
+  height: 48px;
+  border-color: rgba(255, 240, 225, 0.085);
+  background: rgba(20, 16, 13, 0.3);
+  box-shadow: none;
+  color: rgba(241, 236, 226, 0.7);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+
+  &:hover:not(:disabled) {
+    border-color: rgba(255, 240, 225, 0.18);
+    background: rgba(255, 240, 225, 0.11);
+    color: var(--palette-cream-50);
+  }
+}
+
+.mutedButton {
+  border-color: rgba(224, 130, 98, 0.34);
+  background: rgba(224, 130, 98, 0.14);
+  color: var(--palette-copper-200);
+}
+
+.sendButton {
+  border-color: rgba(224, 130, 98, 0.22);
+  background: rgba(224, 130, 98, 0.1);
+  box-shadow: none;
+  color: var(--palette-copper-300);
+}
+
+.interruptButton {
+  border-color: rgba(223, 156, 82, 0.2);
+  background: rgba(223, 156, 82, 0.08);
+  color: var(--palette-gold-400);
+}
+
+.hangupButton {
+  width: 52px;
+  height: 52px;
+  border-color: rgba(255, 240, 225, 0.12);
+  background: rgba(190, 72, 66, 0.86);
+  box-shadow: 0 8px 22px rgba(110, 30, 26, 0.28);
+  color: #fff4ec;
+
+  &:hover:not(:disabled) {
+    background: #d8584d;
+  }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .statusPill,
+  .brandBadge,
+  .controlButton {
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+
+  .statusPill,
+  .brandBadge {
+    background: rgba(20, 16, 13, 0.88);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .screen {
+    transition: none;
+  }
+
+  .screen::before {
+    animation: none;
+  }
+
+  .userSubtitle {
     transition: none;
   }
 }

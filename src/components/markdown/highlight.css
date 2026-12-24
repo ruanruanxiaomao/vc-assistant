@@ -1,20 +1,35 @@
+/*
+ * Warm editorial syntax palette.
+ * Keeps code blocks inside the same paper / charcoal + coral copper world
+ * as the rest of the interface instead of neon cool blues and pinks.
+ */
 body.dark .md-code-block {
+  --code-comment: #8c8172;
+  --code-punct: #b3a898;
+  --code-keyword: #de8a6d;
+  --code-string: #9fb389;
+  --code-number: #d9a25f;
+  --code-function: #bfa0cd;
+  --code-var: #d3c1a6;
+  --code-deleted: #d6796b;
+  --code-inserted: #9fb389;
+
   .token.comment,
   .token.prolog,
   .token.doctype,
   .token.cdata {
-    color: #8da1b9;
+    color: var(--code-comment);
   }
 
   .token.punctuation {
-    color: #e3eaf2;
+    color: var(--code-punct);
   }
 
   .token.delimiter.important,
   .token.selector .parent,
   .token.tag,
   .token.tag .token.punctuation {
-    color: #66cccc;
+    color: var(--code-keyword);
   }
 
   .token.attr-name,
@@ -23,16 +38,19 @@ body.dark .md-code-block {
   .token.number,
   .token.constant,
   .token.selector .token.attribute {
-    color: #e6d37a;
+    color: var(--code-number);
   }
 
-  .token.class-name,
+  .token.class-name {
+    color: var(--code-function);
+  }
+
   .token.key,
   .token.parameter,
   .token.property,
   .token.property-access,
   .token.variable {
-    color: #6cb8e6;
+    color: var(--code-var);
   }
 
   .token.attr-value,
@@ -41,20 +59,23 @@ body.dark .md-code-block {
   .token.selector .token.value,
   .token.string,
   .token.string .token.url-link {
-    color: #91d076;
+    color: var(--code-string);
   }
 
-  .token.builtin,
+  .token.builtin {
+    color: var(--code-function);
+  }
+
   .token.keyword-array,
   .token.package,
   .token.regex {
-    color: #f4adf4;
+    color: var(--code-keyword);
   }
 
   .token.function,
   .token.selector .token.class,
   .token.selector .token.id {
-    color: #c699e3;
+    color: var(--code-function);
   }
 
   .token.atrule .token.rule,
@@ -65,17 +86,21 @@ body.dark .md-code-block {
   .token.pseudo-element,
   .token.selector,
   .token.unit {
-    color: #e9ae7e;
+    color: var(--code-keyword);
+  }
+
+  .token.operator {
+    color: var(--code-punct);
   }
 
   .token.deleted,
   .token.important {
-    color: #cd6660;
+    color: var(--code-deleted);
   }
 
   .token.keyword-this,
   .token.this {
-    color: #6cb8e6;
+    color: var(--code-keyword);
   }
 
   .token.important,
@@ -99,282 +124,317 @@ body.dark .md-code-block {
 
   .language-markdown .token.title,
   .language-markdown .token.title .token.punctuation {
-    color: #6cb8e6;
+    color: var(--code-keyword);
     font-weight: bold;
   }
 
   .language-markdown .token.blockquote.punctuation {
-    color: #f4adf4;
+    color: var(--code-function);
   }
 
   .language-markdown .token.code {
-    color: #66cccc;
+    color: var(--code-number);
   }
 
   .language-markdown .token.hr.punctuation {
-    color: #6cb8e6;
+    color: var(--code-comment);
   }
 
   .language-markdown .token.url .token.content {
-    color: #91d076;
+    color: var(--code-string);
   }
 
   .language-markdown .token.url-link {
-    color: #e6d37a;
+    color: var(--code-number);
   }
 
   .language-markdown .token.list.punctuation {
-    color: #f4adf4;
+    color: var(--code-punct);
   }
 
   .language-markdown .token.table-header {
-    color: #e3eaf2;
+    color: var(--code-number);
   }
 
   .language-json .token.operator {
-    color: #e3eaf2;
+    color: var(--code-punct);
   }
 
   .language-scss .token.variable {
-    color: #66cccc;
+    color: var(--code-var);
   }
 
   .token.token.tab:not(:empty):before,
   .token.token.cr:before,
   .token.token.lf:before,
   .token.token.space:before {
-    color: #8da1b9;
+    color: var(--code-comment);
   }
 
   div.code-toolbar > .toolbar.toolbar > .toolbar-item > a,
   div.code-toolbar > .toolbar.toolbar > .toolbar-item > button {
-    color: #111b27;
-    background: #6cb8e6;
+    color: #1c1b19;
+    background: var(--code-keyword);
   }
 
   div.code-toolbar > .toolbar.toolbar > .toolbar-item > a:hover,
   div.code-toolbar > .toolbar.toolbar > .toolbar-item > a:focus,
   div.code-toolbar > .toolbar.toolbar > .toolbar-item > button:hover,
   div.code-toolbar > .toolbar.toolbar > .toolbar-item > button:focus {
-    color: #111b27;
-    background: #6cb8e6da;
+    color: #1c1b19;
+    background: color-mix(in srgb, var(--code-keyword) 86%, transparent);
     text-decoration: none;
   }
 
   div.code-toolbar > .toolbar.toolbar > .toolbar-item > span,
   div.code-toolbar > .toolbar.toolbar > .toolbar-item > span:hover,
   div.code-toolbar > .toolbar.toolbar > .toolbar-item > span:focus {
-    color: #111b27;
-    background: #8da1b9;
+    color: #1c1b19;
+    background: var(--code-punct);
   }
 
   .line-highlight.line-highlight {
-    background: #3c526d5f;
-    background: linear-gradient(to right, #3c526d5f 70%, #3c526d55);
+    background: color-mix(in srgb, var(--code-number) 14%, transparent);
+    background: linear-gradient(
+      to right,
+      color-mix(in srgb, var(--code-number) 14%, transparent) 70%,
+      color-mix(in srgb, var(--code-number) 8%, transparent)
+    );
   }
 
   .line-highlight.line-highlight:before,
   .line-highlight.line-highlight[data-end]:after {
-    background-color: #8da1b9;
-    color: #111b27;
-    box-shadow: 0 1px #3c526d;
+    background-color: var(--code-punct);
+    color: #1c1b19;
+    box-shadow: 0 1px color-mix(in srgb, var(--code-number) 40%, transparent);
   }
 
   pre[id].linkable-line-numbers.linkable-line-numbers span.line-numbers-rows > span:hover:before {
-    background-color: #8da1b918;
+    background-color: color-mix(in srgb, var(--code-keyword) 12%, transparent);
   }
 
   .line-numbers.line-numbers .line-numbers-rows {
-    border-right: 1px solid #0b121b;
-    background: #0b121b7a;
+    border-right: 1px solid rgba(244, 238, 227, 0.07);
+    background: rgba(0, 0, 0, 0.16);
   }
 
   .line-numbers .line-numbers-rows > span:before {
-    color: #8da1b9da;
+    color: var(--code-comment);
   }
 
   .rainbow-braces .token.token.punctuation.brace-level-1,
   .rainbow-braces .token.token.punctuation.brace-level-5,
   .rainbow-braces .token.token.punctuation.brace-level-9 {
-    color: #e6d37a;
+    color: var(--code-number);
   }
 
   .rainbow-braces .token.token.punctuation.brace-level-2,
   .rainbow-braces .token.token.punctuation.brace-level-6,
   .rainbow-braces .token.token.punctuation.brace-level-10 {
-    color: #f4adf4;
+    color: var(--code-function);
   }
 
   .rainbow-braces .token.token.punctuation.brace-level-3,
   .rainbow-braces .token.token.punctuation.brace-level-7,
   .rainbow-braces .token.token.punctuation.brace-level-11 {
-    color: #6cb8e6;
+    color: var(--code-string);
   }
 
   .rainbow-braces .token.token.punctuation.brace-level-4,
   .rainbow-braces .token.token.punctuation.brace-level-8,
   .rainbow-braces .token.token.punctuation.brace-level-12 {
-    color: #c699e3;
+    color: var(--code-keyword);
   }
 
   pre.diff-highlight > code .token.token.deleted:not(.prefix),
   pre > code.diff-highlight .token.token.deleted:not(.prefix) {
-    background-color: #cd66601f;
+    background-color: color-mix(in srgb, var(--code-deleted) 13%, transparent);
   }
 
   pre.diff-highlight > code .token.token.inserted:not(.prefix),
   pre > code.diff-highlight .token.token.inserted:not(.prefix) {
-    background-color: #91d0761f;
+    background-color: color-mix(in srgb, var(--code-inserted) 13%, transparent);
   }
 
   .command-line .command-line-prompt {
-    border-right: 1px solid #0b121b;
+    border-right: 1px solid rgba(244, 238, 227, 0.07);
   }
 
   .command-line .command-line-prompt > span:before {
-    color: #8da1b9da;
+    color: var(--code-comment);
   }
 }
 
 body.light .md-code-block {
+  --code-comment: #8a7e6d;
+  --code-punct: #6d6458;
+  --code-keyword: #a14e3b;
+  --code-string: #5f7d54;
+  --code-number: #a5672d;
+  --code-function: #755c88;
+  --code-var: #725f4a;
+  --code-deleted: #b44a3b;
+  --code-inserted: #5f7d54;
+
   .token.comment,
   .token.prolog,
   .token.cdata {
-    color: hsl(230, 4%, 64%);
+    color: var(--code-comment);
   }
 
   .token.doctype,
   .token.punctuation,
   .token.entity {
-    color: hsl(230, 8%, 24%);
+    color: var(--code-punct);
   }
 
   .token.attr-name,
-  .token.class-name,
   .token.boolean,
   .token.constant,
   .token.number,
   .token.atrule {
-    color: hsl(35, 99%, 36%);
+    color: var(--code-number);
+  }
+
+  .token.class-name {
+    color: var(--code-function);
   }
 
   .token.keyword {
-    color: hsl(301, 63%, 40%);
+    color: var(--code-keyword);
   }
 
-  .token.property,
-  .token.tag,
+  .token.property {
+    color: var(--code-var);
+  }
+
+  .token.tag {
+    color: var(--code-keyword);
+  }
+
   .token.symbol,
   .token.deleted,
   .token.important {
-    color: hsl(5, 74%, 59%);
+    color: var(--code-deleted);
   }
 
-  .token.selector,
   .token.string,
   .token.char,
-  .token.builtin,
   .token.inserted,
   .token.regex,
   .token.attr-value,
   .token.attr-value > .token.punctuation {
-    color: hsl(119, 34%, 47%);
+    color: var(--code-string);
   }
 
-  .token.variable,
-  .token.operator,
+  .token.selector {
+    color: var(--code-keyword);
+  }
+
+  .token.builtin {
+    color: var(--code-function);
+  }
+
+  .token.variable {
+    color: var(--code-var);
+  }
+
+  .token.operator {
+    color: var(--code-punct);
+  }
+
   .token.function {
-    color: hsl(221, 87%, 60%);
+    color: var(--code-function);
   }
 
   .token.url {
-    color: hsl(198, 99%, 37%);
+    color: var(--code-string);
   }
 
   .token.attr-value > .token.punctuation.attr-equals,
   .token.special-attr > .token.attr-value > .token.value.css {
-    color: hsl(230, 8%, 24%);
+    color: var(--code-punct);
   }
 
   .language-css .token.selector {
-    color: hsl(5, 74%, 59%);
+    color: var(--code-keyword);
   }
 
   .language-css .token.property {
-    color: hsl(230, 8%, 24%);
+    color: var(--code-var);
   }
 
   .language-css .token.function,
   .language-css .token.url > .token.function {
-    color: hsl(198, 99%, 37%);
+    color: var(--code-function);
   }
 
   .language-css .token.url > .token.string.url {
-    color: hsl(119, 34%, 47%);
+    color: var(--code-string);
   }
 
   .language-css .token.important,
   .language-css .token.atrule .token.rule {
-    color: hsl(301, 63%, 40%);
+    color: var(--code-keyword);
   }
 
   .language-javascript .token.operator {
-    color: hsl(301, 63%, 40%);
+    color: var(--code-keyword);
   }
 
   .language-javascript
     .token.template-string
     > .token.interpolation
     > .token.interpolation-punctuation.punctuation {
-    color: hsl(344, 84%, 43%);
+    color: var(--code-deleted);
   }
 
   .language-json .token.operator {
-    color: hsl(230, 8%, 24%);
+    color: var(--code-punct);
   }
 
   .language-json .token.null.keyword {
-    color: hsl(35, 99%, 36%);
+    color: var(--code-number);
   }
 
   .language-markdown .token.url,
   .language-markdown .token.url > .token.operator,
   .language-markdown .token.url-reference.url > .token.string {
-    color: hsl(230, 8%, 24%);
+    color: var(--code-punct);
   }
 
   .language-markdown .token.url > .token.content {
-    color: hsl(221, 87%, 60%);
+    color: var(--code-function);
   }
 
   .language-markdown .token.url > .token.url,
   .language-markdown .token.url-reference.url {
-    color: hsl(198, 99%, 37%);
+    color: var(--code-string);
   }
 
   .language-markdown .token.blockquote.punctuation,
   .language-markdown .token.hr.punctuation {
-    color: hsl(230, 4%, 64%);
+    color: var(--code-comment);
     font-style: italic;
   }
 
   .language-markdown .token.code-snippet {
-    color: hsl(119, 34%, 47%);
+    color: var(--code-string);
   }
 
   .language-markdown .token.bold .token.content {
-    color: hsl(35, 99%, 36%);
+    color: var(--code-number);
   }
 
   .language-markdown .token.italic .token.content {
-    color: hsl(301, 63%, 40%);
+    color: var(--code-keyword);
   }
 
   .language-markdown .token.strike .token.content,
   .language-markdown .token.strike .token.punctuation,
   .language-markdown .token.list.punctuation,
   .language-markdown .token.title.important > .token.punctuation {
-    color: hsl(5, 74%, 59%);
+    color: var(--code-deleted);
   }
 
   .token.bold {
@@ -398,6 +458,6 @@ body.light .md-code-block {
   .token.token.cr:before,
   .token.token.lf:before,
   .token.token.space:before {
-    color: hsla(230, 8%, 24%, 0.2);
+    color: color-mix(in srgb, var(--code-punct) 30%, transparent);
   }
 }

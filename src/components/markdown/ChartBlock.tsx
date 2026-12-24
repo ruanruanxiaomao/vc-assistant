@@ -1,5 +1,7 @@
 import { memo, useEffect, useRef, useState } from 'react'
+import { useTheme } from '../../app/theme.js'
 import { useTranslate } from '../../i18n/index.js'
+import { registerEditorialThemes } from '../../services/markdown/editorialTheme.js'
 import styles from './ChartBlock.module.css'
 
 /**
@@ -14,6 +16,7 @@ export const ChartBlock = memo(function ChartBlock({
   loading?: boolean
 }) {
   const t = useTranslate()
+  const dark = useTheme() === 'dark'
   const holderRef = useRef<HTMLDivElement>(null)
   const [error, setError] = useState('')
 
@@ -42,8 +45,10 @@ export const ChartBlock = memo(function ChartBlock({
         if (disposed || !holder) {
           return
         }
-        const dark = document.body.classList.contains('dark')
-        chart = echarts.init(holder, dark ? 'dark' : undefined, { renderer: 'svg' })
+        registerEditorialThemes(echarts)
+        chart = echarts.init(holder, dark ? 'editorial-dark' : 'editorial-light', {
+          renderer: 'svg',
+        })
         chart.setOption({ backgroundColor: 'transparent', ...option })
         observer = new ResizeObserver(() => chart?.resize())
         observer.observe(holder)
@@ -60,7 +65,7 @@ export const ChartBlock = memo(function ChartBlock({
       observer?.disconnect()
       chart?.dispose()
     }
-  }, [code, loading])
+  }, [code, loading, dark])
 
   if (loading) {
     return <div className={styles.placeholder}>{t('chartLoading')}</div>

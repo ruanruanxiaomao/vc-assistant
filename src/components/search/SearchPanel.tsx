@@ -4,6 +4,7 @@ import { useIsMobile } from '../../app/viewport.js'
 import { IconCloseOutline16, IconGlobeLanguageOutline14 } from '../base/icons.js'
 import { IconButton } from '../base/IconButton.js'
 import { closeSearchPanel, useSearchPanel } from './searchPanelState.js'
+import { collapseBrowserPane, pauseBrowserOverlay } from '../../services/web/browserPane.js'
 import { SourceCard } from './SourceCard.js'
 import styles from './SearchPanel.module.css'
 
@@ -14,6 +15,15 @@ export const SearchPanel = () => {
   const entry = useSearchPanel((state) => state.entry)
   const sources = useSearchPanel((state) => state.sources)
   const title = `${t('searchResult')} (${sources.length})`
+
+  useEffect(() => {
+    if (!entry) {
+      return
+    }
+    // 双向互斥：打开搜索结果面板时先收起内置浏览器（页面保留在窄轨），再暂停原生浮层防遮挡。
+    collapseBrowserPane()
+    return pauseBrowserOverlay()
+  }, [entry])
 
   useEffect(() => {
     if (!entry) {

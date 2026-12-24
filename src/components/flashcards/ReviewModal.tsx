@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react'
+import clsx from 'clsx'
+import { useCallback, useEffect, useState } from 'react'
 import {
   REVIEW_OPTIONS,
   previewFlashcard,
@@ -56,16 +57,43 @@ export const ReviewModal = ({
     }
   }, [card.id])
 
-  const submitRating = async (grade: ReviewGrade) => {
-    setRating(grade)
-    setError(null)
-    try {
-      await onReview(card.id, grade)
-    } catch (cause) {
-      setError(cause instanceof Error ? cause.message : '复习保存失败')
-      setRating(null)
+  const submitRating = useCallback(
+    async (grade: ReviewGrade) => {
+      setRating(grade)
+      setError(null)
+      try {
+        await onReview(card.id, grade)
+      } catch (cause) {
+        setError(cause instanceof Error ? cause.message : '复习保存失败')
+        setRating(null)
+      }
+    },
+    [card.id, onReview]
+  )
+
+  // 桌面端连刷：Space 翻面，1–4 直接对应四个评分。
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.metaKey || event.ctrlKey || event.altKey) {
+        return
+      }
+      if (!revealed) {
+        if (event.key === ' ' || event.code === 'Space') {
+          event.preventDefault()
+          setRevealed(true)
+        }
+        return
+      }
+      const index = ['1', '2', '3', '4'].indexOf(event.key)
+      const option = index >= 0 ? REVIEW_OPTIONS[index] : undefined
+      if (option && !loading && rating === null) {
+        event.preventDefault()
+        void submitRating(option.grade)
+      }
     }
-  }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [revealed, loading, rating, submitRating])
 
   return (
     <Modal
@@ -79,6 +107,9 @@ export const ReviewModal = ({
         ) : (
           <Button block onClick={() => setRevealed(true)}>
             显示答案
+            <span className={styles.keyHint} aria-hidden="true">
+              Space
+            </span>
           </Button>
         )
       }
@@ -92,10 +123,6 @@ export const ReviewModal = ({
               : `计划 ${formatDateTime(card.fsrs.dueAt)}`}
           </span>
         </div>
-        <section className={styles.question}>
-          <span className={styles.answerLabel}>问题</span>
-          <p>{card.front}</p>
-        </section>
         {card.tags.length > 0 ? (
           <div className={styles.tags}>
             {card.tags.map((tag) => (
@@ -103,47 +130,52 @@ export const ReviewModal = ({
             ))}
           </div>
         ) : null}
+        <div className={styles.cardStage}>
+          <div className={clsx(styles.flipCard, revealed && styles.flipCardRevealed)}>
+            <section className={clsx(styles.cardFace, styles.cardFront)} aria-hidden={revealed}>
+              <span className={styles.cardLabel}>问题</span>
+              <p className={styles.cardText}>{card.front}</p>
+              <span className={styles.cardHint}>想好了再翻面</span>
+            </section>
+            <section className={clsx(styles.cardFace, styles.cardBack)} aria-hidden={!revealed}>
+              <span className={styles.cardLabel}>答案</span>
+              <p className={styles.cardText}>{card.back}</p>
+            </section>
+          </div>
+        </div>
         {!revealed ? (
           <div className={styles.recallHint}>
             <strong>先试着回忆答案</strong>
             <span>确认后点击“显示答案”，再选择评分。</span>
           </div>
         ) : (
-          <>
-            <section className={styles.answer}>
-              <span className={styles.answerLabel}>答案</span>
-              <p>{card.back}</p>
-            </section>
-            <div className={styles.grades}>
-              {REVIEW_OPTIONS.map((option) => {
-                const preview = previews.find((item) => item.grade === option.grade)
-                return (
-                  <Button
-                    key={option.grade}
-                    className={styles.gradeButton}
-                    variant={
-                      option.grade === 1
-                        ? 'dangerOutlined'
-                        : option.grade === 3
-                          ? 'primary'
-                          : 'outlined'
-                    }
-                    disabled={loading || rating !== null}
-                    onClick={() => submitRating(option.grade)}
-                    title={preview ? `下次到期：${formatDateTime(preview.dueAt)}` : undefined}
-                  >
-                    <span className={styles.gradeText}>
-                      <strong>{option.label}</strong>
-                      <small>{option.hint}</small>
-                    </span>
-                    <span className={styles.gradeDue}>
-                      {preview ? formatRelativeDue(preview.dueAt, previewNow) : '计算中'}
-                    </span>
-                  </Button>
-                )
-              })}
-            </div>
-          </>
+          <div className={styles.grades}>
+            {REVIEW_OPTIONS.map((option, index) => {
+              const preview = previews.find((item) => item.grade === option.grade)
+              return (
+                <Button
+                  key={option.grade}
+                  className={styles.gradeButton}
+                  variant="outlined"
+                  data-grade={option.grade}
+                  disabled={loading || rating !== null}
+                  onClick={() => submitRating(option.grade)}
+                  title={preview ? `下次到期：${formatDateTime(preview.dueAt)}` : undefined}
+                >
+                  <span className={styles.gradeKey} aria-hidden="true">
+                    {index + 1}
+                  </span>
+                  <span className={styles.gradeText}>
+                    <strong>{option.label}</strong>
+                    <small>{option.hint}</small>
+                  </span>
+                  <span className={styles.gradeDue}>
+                    {preview ? formatRelativeDue(preview.dueAt, previewNow) : '计算中'}
+                  </span>
+                </Button>
+              )
+            })}
+          </div>
         )}
         {error ? <p className={styles.error}>{error}</p> : null}
       </div>

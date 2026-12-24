@@ -132,7 +132,13 @@ export const VoiceCallScreen = () => {
   const time = formatTime(seconds)
 
   return (
-    <div className={styles.screen} role="dialog" aria-modal="true" aria-label="Clawd 语音通话">
+    <div
+      className={styles.screen}
+      data-state={statusState}
+      role="dialog"
+      aria-modal="true"
+      aria-label="语音通话"
+    >
       <div className={styles.topbar}>
         <div className={styles.statusPill} aria-label={`通话状态：${statusLabel}，时长 ${time}`}>
           <span className={styles.statusDot} data-state={statusState} aria-hidden="true" />
@@ -147,7 +153,7 @@ export const VoiceCallScreen = () => {
           <span className={styles.brandIcon}>
             <IconClawd64 />
           </span>
-          <span>Clawd 3D 语音模式</span>
+          <span>VC 实时语音</span>
         </div>
       </div>
 
@@ -157,6 +163,11 @@ export const VoiceCallScreen = () => {
         </div>
 
         <div className={styles.subtitles} aria-live="polite" aria-atomic="true">
+          {call.previousAssistantText.trim() ? (
+            <p className={clsx(styles.subtitle, styles.ghostSubtitle)} aria-hidden="true">
+              {call.previousAssistantText}
+            </p>
+          ) : null}
           <p
             className={clsx(
               styles.subtitle,

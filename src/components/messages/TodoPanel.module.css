@@ -1,15 +1,25 @@
 .panel {
   box-sizing: border-box;
-  width: min(var(--message-list-max-width), calc(100% - 32px));
+  width: calc(var(--message-list-max-width) - 64px);
+  max-width: calc(100% - 32px);
   max-height: 32vh;
   margin: 8px auto 0;
-  padding: 8px 12px;
+  padding: 10px 14px 10px 16px;
   overflow: auto;
-  border: 1px solid var(--border-hairline);
-  border-radius: 14px;
-  background: var(--bg-elevated);
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.04);
+  border: 0;
+  border-left: 2px solid var(--accent);
+  border-radius: 4px 12px 12px 4px;
+  background: color-mix(in srgb, var(--accent) 5%, var(--bg-elevated));
+  box-shadow:
+    0 1px 0 color-mix(in srgb, var(--accent) 12%, transparent),
+    inset 0 1px 0 color-mix(in srgb, #ffffff 24%, transparent);
   flex-shrink: 0;
+}
+
+[data-ds-dark-theme] .panel {
+  box-shadow:
+    0 1px 0 color-mix(in srgb, var(--accent) 12%, transparent),
+    inset 0 1px 0 rgba(255, 240, 225, 0.04);
 }
 
 .panelDone {
@@ -42,7 +52,7 @@
   border-radius: 999px;
   background: var(--accent-soft);
   color: var(--accent);
-  font-size: 10.5px;
+  font-size: 12px;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
 }
@@ -55,7 +65,7 @@
   min-width: 0;
   overflow: hidden;
   color: var(--text-muted);
-  font-size: 11px;
+  font-size: 12px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -68,7 +78,7 @@
   background: none;
   color: var(--text-muted);
   font: inherit;
-  font-size: 11px;
+  font-size: 12px;
   cursor: pointer;
 }
 
@@ -80,8 +90,9 @@
   display: flex;
   flex-direction: column;
   gap: 2px;
-  margin: 6px 0 0;
-  padding: 0;
+  margin: 8px 0 0;
+  padding: 8px 0 0;
+  border-top: 1px dashed color-mix(in srgb, var(--accent) 24%, var(--border-hairline));
   list-style: none;
 }
 
@@ -114,14 +125,28 @@
   align-items: center;
   justify-content: center;
   margin-top: 2px;
-  border: 1.5px solid var(--border-strong, var(--border-hairline));
+  border: 1.5px solid color-mix(in srgb, var(--text-muted) 62%, transparent);
   border-radius: 4px;
   color: var(--accent);
+  transition:
+    border-color 0.2s ease,
+    background-color 0.2s ease;
+
+  svg {
+    animation: todo-check-in 0.22s var(--ease-editorial, cubic-bezier(0.22, 1, 0.36, 1)) both;
+  }
 }
 
 .checkDone {
   border-color: var(--accent);
   background: var(--accent-soft);
+}
+
+@keyframes todo-check-in {
+  from {
+    opacity: 0;
+    transform: scale(0.55) rotate(-12deg);
+  }
 }
 
 .text {
@@ -137,8 +162,15 @@
 @media not all and (min-width: 1024px) {
   .panel {
     width: calc(100% - 24px);
+    max-width: none;
     max-height: 26vh;
     margin-top: 6px;
-    border-radius: 12px;
+    border-radius: 4px 10px 10px 4px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .check svg {
+    animation: none;
   }
 }

@@ -12,17 +12,29 @@ import styles from './FlashcardsPanel.module.css'
 
 export const FlashcardFormModal = ({
   card,
+  initialValue,
+  title,
   onClose,
   onSave,
 }: {
   card?: Flashcard
+  initialValue?: Partial<FlashcardFieldsValue>
+  title?: string
   onClose: () => void
   onSave: (input: FlashcardInput) => void | Promise<void>
 }) => {
   const formId = useId()
-  const [value, setValue] = useState<FlashcardFieldsValue>(() =>
-    card ? toFlashcardFields(card) : { front: '', back: '', tagsText: '', sourceMessageId: '' }
-  )
+  const [value, setValue] = useState<FlashcardFieldsValue>(() => {
+    if (card) {
+      return toFlashcardFields(card)
+    }
+    return {
+      front: initialValue?.front ?? '',
+      back: initialValue?.back ?? '',
+      tagsText: initialValue?.tagsText ?? '',
+      sourceMessageId: initialValue?.sourceMessageId ?? '',
+    }
+  })
   const [error, setError] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
 
@@ -51,7 +63,7 @@ export const FlashcardFormModal = ({
 
   return (
     <Modal
-      title={card ? '编辑闪卡' : '新建闪卡'}
+      title={title ?? (card ? '编辑闪卡' : '新建闪卡')}
       closable
       onClose={onClose}
       className={styles.dialog}

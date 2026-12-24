@@ -806,75 +806,81 @@ export const MeetingPanel = () => {
           </>
         )}
       </div>
-      {recording && liveText ? <div className={styles.liveText}>{liveText}</div> : null}
+      <div className={styles.workspace}>
+        <div className={styles.transcriptColumn}>
+          {recording && liveText ? <div className={styles.liveText}>{liveText}</div> : null}
 
-      <div className={styles.list} ref={listRef}>
-        {segments.length === 0 ? (
-          <div className={shared.empty}>
-            还没有内容。点「开始会议」后，停顿约 1.5 秒会自动断句转写。
+          <div className={styles.list} ref={listRef}>
+            {segments.length === 0 ? (
+              <div className={shared.empty}>
+                还没有内容。点「开始会议」后，停顿约 1.5 秒会自动断句转写。
+              </div>
+            ) : (
+              segments.map((seg) => (
+                <article className={styles.segment} key={seg.id}>
+                  <header>
+                    <span className={styles.segTime}>
+                      {formatClock(seg.startSec)}–{formatClock(seg.endSec)}
+                    </span>
+                    <span className={styles.segStatus}>{statusText(seg)}</span>
+                  </header>
+                  {seg.status === 'error' ? (
+                    <p className={styles.segError}>{seg.error}</p>
+                  ) : (
+                    <>
+                      <p className={styles.segText}>{seg.corrected || seg.raw || '…'}</p>
+                      {seg.translation ? (
+                        <p className={styles.segTranslation}>{seg.translation}</p>
+                      ) : null}
+                      {seg.raw && seg.corrected && seg.raw !== seg.corrected ? (
+                        <details className={styles.rawDetails}>
+                          <summary>原始转写</summary>
+                          <p>{seg.raw}</p>
+                        </details>
+                      ) : null}
+                    </>
+                  )}
+                </article>
+              ))
+            )}
           </div>
-        ) : (
-          segments.map((seg) => (
-            <article className={styles.segment} key={seg.id}>
-              <header>
-                <span className={styles.segTime}>
-                  {formatClock(seg.startSec)}–{formatClock(seg.endSec)}
-                </span>
-                <span className={styles.segStatus}>{statusText(seg)}</span>
-              </header>
-              {seg.status === 'error' ? (
-                <p className={styles.segError}>{seg.error}</p>
-              ) : (
-                <>
-                  <p className={styles.segText}>{seg.corrected || seg.raw || '…'}</p>
-                  {seg.translation ? (
-                    <p className={styles.segTranslation}>{seg.translation}</p>
-                  ) : null}
-                  {seg.raw && seg.corrected && seg.raw !== seg.corrected ? (
-                    <details className={styles.rawDetails}>
-                      <summary>原始转写</summary>
-                      <p>{seg.raw}</p>
-                    </details>
-                  ) : null}
-                </>
-              )}
-            </article>
-          ))
-        )}
-      </div>
-
-      <div className={styles.summaryBox}>
-        <h3>纪要{summaryBusy ? '（生成中…）' : ''}</h3>
-        {active?.summary ? (
-          <pre>{active.summary}</pre>
-        ) : (
-          <p className={shared.empty}>
-            暂无纪要。转写满 8 段会自动生成，或点「更新纪要」手动生成。
-          </p>
-        )}
-      </div>
-
-      {sessions.length > 1 ? (
-        <div className={styles.history}>
-          <h3>历史会议（本机保存）</h3>
-          {sessions
-            .filter((s) => s.id !== activeId)
-            .slice(0, 8)
-            .map((s) => (
-              <button
-                type="button"
-                key={s.id}
-                disabled={recording || paused}
-                onClick={() => openSession(s.id)}
-              >
-                <span>{s.title}</span>
-                <small>
-                  {new Date(s.createdAt).toLocaleString()} · {s.segments.length} 段
-                </small>
-              </button>
-            ))}
         </div>
-      ) : null}
+
+        <aside className={styles.notesColumn}>
+          <div className={styles.summaryBox}>
+            <h3>纪要{summaryBusy ? '（生成中…）' : ''}</h3>
+            {active?.summary ? (
+              <pre>{active.summary}</pre>
+            ) : (
+              <p className={shared.empty}>
+                暂无纪要。转写满 8 段会自动生成，或点「更新纪要」手动生成。
+              </p>
+            )}
+          </div>
+
+          {sessions.length > 1 ? (
+            <div className={styles.history}>
+              <h3>历史会议（本机保存）</h3>
+              {sessions
+                .filter((s) => s.id !== activeId)
+                .slice(0, 8)
+                .map((s) => (
+                  <button
+                    type="button"
+                    key={s.id}
+                    disabled={recording || paused}
+                    onClick={() => openSession(s.id)}
+                  >
+                    <span>{s.title}</span>
+                    <small>
+                      {new Date(s.createdAt).toLocaleString()} · {s.segments.length} 段
+                    </small>
+                  </button>
+                ))}
+            </div>
+          ) : null}
+        </aside>
+      </div>
     </section>
   )
 }

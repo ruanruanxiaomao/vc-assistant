@@ -1,4 +1,14 @@
-import { createElement, memo, useLayoutEffect, useMemo, useRef, type ReactNode } from 'react'
+import {
+  createElement,
+  memo,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react'
 import clsx from 'clsx'
 import type {
   BlockContent,
@@ -21,7 +31,15 @@ const Html = memo(function Html({ value }: { value: string }) {
   return <span className="ds-markdown-html">{value}</span>
 })
 
-const List = memo(function List({ node, loading }: { node: ListNode; loading: boolean }) {
+const List = memo(function List({
+  node,
+  loading,
+  idPrefix,
+}: {
+  node: ListNode
+  loading: boolean
+  idPrefix?: string
+}) {
   const ListTag = node.ordered ? 'ol' : 'ul'
   return (
     <ListTag start={node.ordered ? node.start || undefined : undefined}>
@@ -35,7 +53,11 @@ const List = memo(function List({ node, loading }: { node: ListNode; loading: bo
               // □ U+25A1 / ☑ U+2611
               <span className="ds-markdown-task-checkbox">{checked ? '☑  ' : '□  '}</span>
             ) : null}
-            <MarkdownBlockContentOrDefinitionContent nodes={child.children} loading={loading} />
+            <MarkdownBlockContentOrDefinitionContent
+              nodes={child.children}
+              loading={loading}
+              idPrefix={idPrefix}
+            />
           </li>
         )
       })}
@@ -46,44 +68,46 @@ const List = memo(function List({ node, loading }: { node: ListNode; loading: bo
 const Table = memo(function Table({ node }: { node: TableNode }) {
   const columnCount = node.children[0]?.children.length
   return (
-    <div className="markdown-table-wrapper">
-      <table>
-        {node.children[0] ? (
-          <thead>
-            <tr>
-              {node.children[0].children.map((cell, cellIndex) => {
+    <div className="markdown-table-frame">
+      <div className="markdown-table-wrapper">
+        <table>
+          {node.children[0] ? (
+            <thead>
+              <tr>
+                {node.children[0].children.map((cell, cellIndex) => {
+                  return (
+                    <th key={cellIndex}>
+                      <MarkdownPhrasingContent nodes={cell.children} />
+                    </th>
+                  )
+                })}
+              </tr>
+            </thead>
+          ) : null}
+          {node.children[1] ? (
+            <tbody>
+              {node.children.slice(1).map((row, rowIndex) => {
+                const curColumnCount = row.children.length || 0
                 return (
-                  <th key={cellIndex}>
-                    <MarkdownPhrasingContent nodes={cell.children} />
-                  </th>
+                  <tr key={rowIndex}>
+                    {row.children.map((cell, cellIndex) => {
+                      return (
+                        <td key={cellIndex}>
+                          <MarkdownPhrasingContent nodes={cell.children} />
+                        </td>
+                      )
+                    })}
+                    {/* 补齐到列数 */}
+                    {Array.from({ length: columnCount - curColumnCount }).map((_, idx) => (
+                      <td key={`ptd_${idx}`} />
+                    ))}
+                  </tr>
                 )
               })}
-            </tr>
-          </thead>
-        ) : null}
-        {node.children[1] ? (
-          <tbody>
-            {node.children.slice(1).map((row, rowIndex) => {
-              const curColumnCount = row.children.length || 0
-              return (
-                <tr key={rowIndex}>
-                  {row.children.map((cell, cellIndex) => {
-                    return (
-                      <td key={cellIndex}>
-                        <MarkdownPhrasingContent nodes={cell.children} />
-                      </td>
-                    )
-                  })}
-                  {/* 补齐到列数 */}
-                  {Array.from({ length: columnCount - curColumnCount }).map((_, idx) => (
-                    <td key={`ptd_${idx}`} />
-                  ))}
-                </tr>
-              )
-            })}
-          </tbody>
-        ) : null}
-      </table>
+            </tbody>
+          ) : null}
+        </table>
+      </div>
     </div>
   )
 })
@@ -163,13 +187,31 @@ const TextContent = memo(function TextContent({ children }: { children: string }
   return result
 })
 
+/** 提取标题纯文本，供右侧页边目录使用。 */
+const phrasingText = (nodes: readonly PhrasingContent[]): string =>
+  nodes
+    .map((node) => {
+      if ('value' in node && typeof node.value === 'string') {
+        return node.value
+      }
+      if ('children' in node && Array.isArray(node.children)) {
+        return phrasingText(node.children as PhrasingContent[])
+      }
+      return ''
+    })
+    .join('')
+    .replace(/\s+/g, ' ')
+    .trim()
+
 const MarkdownBlockContentOrDefinitionContent = memo(
   function MarkdownBlockContentOrDefinitionContent({
     nodes,
     loading,
+    idPrefix,
   }: {
     nodes: Array<BlockContent | DefinitionContent>
     loading: boolean
+    idPrefix?: string
   }) {
     return nodes.map((node, index) => {
       switch (node.type) {
@@ -180,13 +222,21 @@ const MarkdownBlockContentOrDefinitionContent = memo(
         case 'blockquote':
           return (
             <blockquote key={index}>
-              <MarkdownBlockContentOrDefinitionContent nodes={node.children} loading={loading} />
+              <MarkdownBlockContentOrDefinitionContent
+                nodes={node.children}
+                loading={loading}
+                idPrefix={idPrefix}
+              />
             </blockquote>
           )
         case 'callout':
           return (
             <Callout key={index} kind={node.kind}>
-              <MarkdownBlockContentOrDefinitionContent nodes={node.children} loading={loading} />
+              <MarkdownBlockContentOrDefinitionContent
+                nodes={node.children}
+                loading={loading}
+                idPrefix={idPrefix}
+              />
             </Callout>
           )
         case 'html':
@@ -196,7 +246,7 @@ const MarkdownBlockContentOrDefinitionContent = memo(
             ? null
             : createElement(
                 `h${node.depth}`,
-                { key: index },
+                { key: index, id: idPrefix ? `${idPrefix}-h-${index}` : undefined },
                 <MarkdownPhrasingContent nodes={node.children} />
               )
         case 'paragraph':
@@ -217,7 +267,7 @@ const MarkdownBlockContentOrDefinitionContent = memo(
         case 'table':
           return <Table node={node} key={index} />
         case 'list':
-          return <List key={index} node={node} loading={loading} />
+          return <List key={index} node={node} loading={loading} idPrefix={idPrefix} />
         default:
           // 脚注与定义已在解析时换成段落
           return null
@@ -231,10 +281,12 @@ export const MarkdownAstRenderer = memo(function MarkdownAstRenderer({
   onUpdate,
   className,
   loading = false,
+  marginToc = false,
 }: {
   ast: Root
   className?: string
   loading?: boolean
+  marginToc?: boolean
   /**
    * layoutEffect 之后触发 -> 进行页面滚动
    */
@@ -246,16 +298,89 @@ export const MarkdownAstRenderer = memo(function MarkdownAstRenderer({
     onUpdateRef.current()
   }, [ast.children])
 
+  const idPrefix = useId().replace(/:/g, '')
+  const headings = useMemo(() => {
+    if (!marginToc) {
+      return []
+    }
+    return (ast.children as Array<BlockContent | DefinitionContent>).flatMap((node, index) => {
+      if (node.type !== 'heading' || node.depth < 2 || node.depth > 3) {
+        return []
+      }
+      const text = phrasingText(node.children)
+      return text ? [{ id: `${idPrefix}-h-${index}`, depth: node.depth, text }] : []
+    })
+  }, [ast.children, idPrefix, marginToc])
+  const [activeHeading, setActiveHeading] = useState('')
+
+  useEffect(() => {
+    if (headings.length === 0) {
+      return
+    }
+    setActiveHeading(headings[0].id)
+    if (typeof IntersectionObserver !== 'function') {
+      return
+    }
+    const elements = headings
+      .map((heading) => document.getElementById(heading.id))
+      .filter((element): element is HTMLElement => element !== null)
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const visible = entries
+          .filter((entry) => entry.isIntersecting)
+          .sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top)
+        const first = visible[0]?.target.id
+        if (first) {
+          setActiveHeading(first)
+        }
+      },
+      { rootMargin: '-10% 0px -70% 0px', threshold: 0 }
+    )
+    elements.forEach((element) => observer.observe(element))
+    return () => observer.disconnect()
+  }, [headings])
+
+  const showToc = marginToc && !loading && headings.length >= 2
+
   return useMemo(
     () => (
-      <div className={clsx('ds-markdown', loading && 'ds-markdown-streaming', className)}>
-        {/* 解析器在根节点下产出块级内容。 */}
-        <MarkdownBlockContentOrDefinitionContent
-          nodes={ast.children as Array<BlockContent | DefinitionContent>}
-          loading={loading}
-        />
+      <div className={clsx('ds-markdown-frame', showToc && 'ds-markdown-frame-has-toc')}>
+        <div className={clsx('ds-markdown', loading && 'ds-markdown-streaming', className)}>
+          {/* 解析器在根节点下产出块级内容。 */}
+          <MarkdownBlockContentOrDefinitionContent
+            nodes={ast.children as Array<BlockContent | DefinitionContent>}
+            loading={loading}
+            idPrefix={idPrefix}
+          />
+        </div>
+        {showToc ? (
+          <nav className="ds-markdown-margin-toc" aria-label="回答目录">
+            <span className="ds-markdown-margin-toc-label">Contents</span>
+            {headings.map((heading) => (
+              <button
+                key={heading.id}
+                type="button"
+                className="ds-markdown-toc-item"
+                data-depth={heading.depth}
+                data-active={activeHeading === heading.id ? 'true' : undefined}
+                onClick={() => {
+                  setActiveHeading(heading.id)
+                  document.getElementById(heading.id)?.scrollIntoView({
+                    behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches
+                      ? 'auto'
+                      : 'smooth',
+                    block: 'start',
+                  })
+                }}
+              >
+                <span className="ds-markdown-toc-tick" aria-hidden="true" />
+                <span className="ds-markdown-toc-text">{heading.text}</span>
+              </button>
+            ))}
+          </nav>
+        ) : null}
       </div>
     ),
-    [className, ast.children, loading]
+    [activeHeading, ast.children, className, headings, idPrefix, loading, showToc]
   )
 })

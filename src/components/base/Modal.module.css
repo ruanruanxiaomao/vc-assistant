@@ -1,16 +1,20 @@
 .overlay {
-  --overlay-opacity: 0.36;
   position: fixed;
   inset: 0;
   z-index: 1000;
   display: flex;
   align-items: center;
   justify-content: center;
-  background-color: rgba(0, 0, 0, var(--overlay-opacity));
-  backdrop-filter: blur(2px);
+  box-sizing: border-box;
+  padding: 12px;
+  background-color: var(--overlay-paper);
+  backdrop-filter: blur(3px);
+  animation: modal-overlay-in 0.2s ease both;
+}
 
-  [data-ds-dark-theme] & {
-    --overlay-opacity: 0.6;
+@keyframes modal-overlay-in {
+  from {
+    opacity: 0;
   }
 }
 
@@ -20,23 +24,32 @@
   box-sizing: border-box;
   width: 380px;
   max-width: calc(100vw - 32px);
-  padding: 22px 24px;
-  border-radius: 24px;
+  max-height: calc(100vh - 24px);
+  max-height: calc(100dvh - 24px);
+  padding: 24px 26px;
+  border-radius: 22px;
   font-size: 14px;
   line-height: 22px;
-  color: var(--dsw-alias-label-primary);
+  color: var(--text-primary);
   background-color: var(--glass-surface-strong);
   border: 1px solid var(--glass-border);
-  backdrop-filter: blur(var(--glass-blur)) saturate(1.15);
+  backdrop-filter: blur(18px) saturate(1.15);
   box-shadow:
-    inset 0 1px 0 var(--glass-highlight),
-    0 0 1px 0 rgba(0, 0, 0, 0.16),
-    0 24px 64px rgba(0, 0, 0, 0.16),
-    0 4px 12px rgba(0, 0, 0, 0.06);
+    var(--shadow-float),
+    inset 0 1px 0 var(--glass-highlight);
+  animation: modal-content-in 0.22s var(--ease-editorial, cubic-bezier(0.22, 1, 0.36, 1)) both;
+}
+
+@keyframes modal-content-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.985);
+  }
 }
 
 .header {
   display: flex;
+  flex-shrink: 0;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
@@ -48,6 +61,7 @@
   font-size: 21px;
   line-height: 28px;
   font-weight: 500;
+  letter-spacing: 0.01em;
 }
 
 .close {
@@ -60,11 +74,17 @@
 }
 
 .main {
-  color: var(--dsw-alias-label-secondary);
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-y;
+  color: var(--text-secondary);
 }
 
 .footer {
   display: flex;
+  flex-shrink: 0;
   justify-content: flex-end;
   gap: 8px;
   margin-top: 20px;
@@ -73,6 +93,7 @@
 .fullscreenOverlay {
   align-items: stretch;
   justify-content: stretch;
+  padding: 0;
   background-color: var(--bg-app);
   backdrop-filter: none;
 }
@@ -97,9 +118,10 @@
 
 .fullscreen .title {
   font-family: var(--dsw-font-family-heading);
-  font-size: 26px;
-  line-height: 34px;
+  font-size: 24px;
+  line-height: 32px;
   font-weight: 500;
+  letter-spacing: 0.01em;
 }
 
 .fullscreen .main {
@@ -114,7 +136,14 @@
   }
 
   .fullscreen .title {
-    font-size: 18px;
-    line-height: 26px;
+    font-size: 19px;
+    line-height: 27px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .overlay,
+  .content {
+    animation: none;
   }
 }

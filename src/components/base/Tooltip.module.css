@@ -11,17 +11,12 @@
   border-radius: 10px;
   border: 1px solid var(--glass-border);
   background-color: var(--glass-surface-strong);
-  backdrop-filter: blur(var(--glass-blur)) saturate(1.15);
-  color: var(--dsw-static-neutral-bluish-00);
+  backdrop-filter: blur(18px) saturate(1.2);
+  box-shadow:
+    var(--shadow-lift),
+    inset 0 1px 0 var(--glass-highlight);
+  color: var(--dsw-alias-label-primary);
   font-size: 12px;
   line-height: 1.5;
   pointer-events: none;
-
-  [data-ds-dark-theme] & {
-    color: var(--dsw-alias-label-primary);
-    box-shadow:
-      0 6px 16px 0 rgba(0, 0, 0, 0.08),
-      0 3px 6px -4px rgba(0, 0, 0, 0.12),
-      0 9px 28px 8px rgba(0, 0, 0, 0.05);
-  }
 }

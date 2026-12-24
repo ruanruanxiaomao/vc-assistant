@@ -14,6 +14,7 @@ export const useVoiceCallSession = () => {
   const [status, setStatus] = useState<VoiceCallStatus>('listening')
   const [userText, setUserText] = useState('')
   const [assistantText, setAssistantText] = useState('')
+  const [previousAssistantText, setPreviousAssistantText] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [micReady, setMicReady] = useState(false)
   const [muted, setMuted] = useState(false)
@@ -48,22 +49,25 @@ export const useVoiceCallSession = () => {
     setLevel(0)
   }, [])
 
-  const startMeter = useCallback((recording: Recording) => {
-    stopMeter()
-    const data = new Uint8Array(recording.analyser.fftSize)
-    const tick = () => {
-      recording.analyser.getByteTimeDomainData(data)
-      let sum = 0
-      for (let i = 0; i < data.length; i++) {
-        const value = (data[i] - 128) / 128
-        sum += value * value
+  const startMeter = useCallback(
+    (recording: Recording) => {
+      stopMeter()
+      const data = new Uint8Array(recording.analyser.fftSize)
+      const tick = () => {
+        recording.analyser.getByteTimeDomainData(data)
+        let sum = 0
+        for (let i = 0; i < data.length; i++) {
+          const value = (data[i] - 128) / 128
+          sum += value * value
+        }
+        const rms = Math.sqrt(sum / data.length)
+        setLevel((current) => current * 0.72 + Math.min(1, rms * 5.5) * 0.28)
+        meterRef.current = requestAnimationFrame(tick)
       }
-      const rms = Math.sqrt(sum / data.length)
-      setLevel((current) => current * 0.72 + Math.min(1, rms * 5.5) * 0.28)
-      meterRef.current = requestAnimationFrame(tick)
-    }
-    tick()
-  }, [stopMeter])
+      tick()
+    },
+    [stopMeter]
+  )
 
   const startListening = useCallback(async () => {
     if (!mountedRef.current || listeningLockRef.current || mutedRef.current) {
@@ -152,6 +156,10 @@ export const useVoiceCallSession = () => {
         queueListening(320)
         return
       }
+      // 提交新一轮时把上一段回答收为字幕残影，画面只保留一条清晰的主字幕。
+      setPreviousAssistantText(assistantTextRef.current)
+      setAssistantText('')
+      assistantTextRef.current = ''
       setUserText(cleaned)
       const submission = sendTextMessage(useChatStore.getState().activeId, cleaned, {
         voice: true,
@@ -312,5 +320,18 @@ export const useVoiceCallSession = () => {
     [queueListening]
   )
 
-  return { status, userText, assistantText, error, micReady, muted, level, interrupt, toggleMute, endCall, finishListening }
+  return {
+    status,
+    userText,
+    assistantText,
+    previousAssistantText,
+    error,
+    micReady,
+    muted,
+    level,
+    interrupt,
+    toggleMute,
+    endCall,
+    finishListening,
+  }
 }

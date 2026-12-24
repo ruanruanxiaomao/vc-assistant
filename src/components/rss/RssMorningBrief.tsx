@@ -19,6 +19,18 @@ import styles from './RssMorningBrief.module.css'
 
 type BusyAction = 'add' | 'refresh' | 'delete' | 'write' | 'open' | null
 
+const formatMastheadDate = (date: string) => {
+  const parsed = new Date(`${date}T00:00:00`)
+  return Number.isNaN(parsed.getTime())
+    ? date
+    : new Intl.DateTimeFormat('zh-CN', {
+        year: 'numeric',
+        month: 'long',
+        day: 'numeric',
+        weekday: 'long',
+      }).format(parsed)
+}
+
 const formatCacheTime = (value: number) =>
   value
     ? new Intl.DateTimeFormat('zh-CN', {
@@ -320,52 +332,60 @@ export const RssMorningBrief = () => {
         <section className={styles.section} aria-labelledby={`${titleId}-preview`}>
           <div className={styles.sectionHeading}>
             <h3 id={`${titleId}-preview`}>Markdown 早报预览</h3>
-            <span className={styles.muted}>{briefDate}</span>
+            <span className={styles.muted}>按发布时间排序</span>
           </div>
-          <p className={styles.previewNote}>
-            按发布时间排序；预览前 {RSS_LIMITS.previewItems} 条，写入文件最多{' '}
-            {RSS_LIMITS.briefItems} 条。
-          </p>
-          {previewGroups.selected.length === 0 ? (
-            <p className={styles.empty}>暂无条目。刷新订阅后即可预览和写入早报。</p>
-          ) : (
-            <div className={styles.preview}>
-              {Array.from(previewGroups.groups.entries()).map(([feedId, items]) => (
-                <section className={styles.previewGroup} key={feedId}>
-                  <h4>
-                    {subscriptionById.get(feedId)?.title ?? items[0]?.feedTitle ?? '未知订阅源'}
-                  </h4>
-                  {items.map((item) => (
-                    <article className={styles.article} key={item.key}>
-                      <h5>{item.title}</h5>
-                      <div className={styles.articleMeta}>
-                        <time dateTime={item.publishedAt ?? undefined}>
-                          {formatItemTime(item.publishedAt)}
-                        </time>
-                        {item.summaryTruncated && <span>摘要已截断</span>}
-                      </div>
-                      {item.summary && <p className={styles.summary}>{item.summary}</p>}
-                      {item.link && (
-                        <a
-                          className={styles.originalLink}
-                          href={item.link}
-                          target="_blank"
-                          rel="noreferrer noopener"
-                        >
-                          阅读原文
-                        </a>
-                      )}
-                    </article>
-                  ))}
-                </section>
-              ))}
-              {cache.items.length > previewGroups.selected.length && (
-                <p className={styles.muted}>
-                  另有 {cache.items.length - previewGroups.selected.length} 条未在预览中展开。
-                </p>
-              )}
+          <div className={styles.paper}>
+            <div className={styles.masthead}>
+              <span className={styles.mastheadKicker}>Morning Edition · 私人晨报</span>
+              <strong className={styles.mastheadTitle}>晨报</strong>
+              <time className={styles.mastheadDate} dateTime={briefDate}>
+                {formatMastheadDate(briefDate)}
+              </time>
             </div>
-          )}
+            <p className={styles.previewNote}>
+              预览前 {RSS_LIMITS.previewItems} 条，写入文件最多 {RSS_LIMITS.briefItems} 条。
+            </p>
+            {previewGroups.selected.length === 0 ? (
+              <p className={styles.empty}>暂无条目。刷新订阅后即可预览和写入早报。</p>
+            ) : (
+              <div className={styles.preview}>
+                {Array.from(previewGroups.groups.entries()).map(([feedId, items]) => (
+                  <section className={styles.previewGroup} key={feedId}>
+                    <h4>
+                      {subscriptionById.get(feedId)?.title ?? items[0]?.feedTitle ?? '未知订阅源'}
+                    </h4>
+                    {items.map((item) => (
+                      <article className={styles.article} key={item.key}>
+                        <h5>{item.title}</h5>
+                        <div className={styles.articleMeta}>
+                          <time dateTime={item.publishedAt ?? undefined}>
+                            {formatItemTime(item.publishedAt)}
+                          </time>
+                          {item.summaryTruncated && <span>摘要已截断</span>}
+                        </div>
+                        {item.summary && <p className={styles.summary}>{item.summary}</p>}
+                        {item.link && (
+                          <a
+                            className={styles.originalLink}
+                            href={item.link}
+                            target="_blank"
+                            rel="noreferrer noopener"
+                          >
+                            阅读原文
+                          </a>
+                        )}
+                      </article>
+                    ))}
+                  </section>
+                ))}
+                {cache.items.length > previewGroups.selected.length && (
+                  <p className={styles.muted}>
+                    另有 {cache.items.length - previewGroups.selected.length} 条未在预览中展开。
+                  </p>
+                )}
+              </div>
+            )}
+          </div>
         </section>
       </div>
     </section>

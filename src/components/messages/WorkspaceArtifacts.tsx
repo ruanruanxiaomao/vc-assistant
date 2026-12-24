@@ -7,22 +7,7 @@ import {
   workspaceExtension,
 } from '../workspace/workspacePreviewState.js'
 import styles from './WorkspaceArtifacts.module.css'
-
-export const extractWorkspacePaths = (text: string): string[] => {
-  // 先移除完整 URL，避免把 Markdown 图片/链接里的域名路径误当成工作区文件卡片。
-  const withoutUrls = text.replace(/[a-z][a-z0-9+.-]*:\/\/[^\s)\]}>'"`]+/gi, ' ')
-  const matches =
-    withoutUrls.match(
-      /[\p{L}\p{N}_./-]+\.(?:jpe?g|png|gif|webp|md|markdown|txt|json|csv|log|ya?ml|xml|html|css|js|tsx?|py|java|kt|pdf|docx?|xlsx?|pptx?|epub|odt|ods|odp|zip)/giu
-    ) ?? []
-  return [
-    ...new Set(
-      matches
-        .map((path) => path.replace(/^[`'"([{]+/, '').replace(/[`'"\])},，。；]+$/, ''))
-        .filter((path) => !path.includes('://') && path.includes('/'))
-    ),
-  ].slice(0, 6)
-}
+import { extractWorkspacePaths } from './workspacePaths.js'
 
 /** 回复里提到的工作区文件卡片：点击统一走全局预览弹窗；知识库引用来源另由 KnowledgeSources 展示。 */
 export const WorkspaceArtifacts = ({

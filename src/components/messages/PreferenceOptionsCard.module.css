@@ -26,7 +26,7 @@
 
 .hint {
   color: var(--text-muted);
-  font-size: 11.5px;
+  font-size: 12px;
 }
 
 .options {
@@ -81,7 +81,7 @@
 
 .selectionHint {
   color: var(--text-muted);
-  font-size: 11.5px;
+  font-size: 12px;
 }
 
 .error {

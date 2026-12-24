@@ -21,9 +21,10 @@ export const AutoReadToggle = ({ compact = false }: { compact?: boolean }) => {
   }
   return compact ? (
     <IconButton
-      size="xl"
+      size="m"
       tone={enabled ? 'primary' : 'tertiary'}
       icon={<IconPlayMediaOutline16 />}
+      tooltip={label}
       aria-label={label}
       onClick={toggle}
     />

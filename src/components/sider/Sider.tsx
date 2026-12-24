@@ -2,16 +2,22 @@ import clsx from 'clsx'
 import { useEffect, useMemo, useState } from 'react'
 import { useTranslate } from '../../i18n/index.js'
 import {
-  IconBrowseOutline16,
+  IconAppsOutline16,
+  IconBookOutline16,
+  IconChevronDownOutline14,
   IconClawd64,
-  IconDataOutline16,
-  IconPalette16,
+  IconClockOutline16,
+  IconFolderOutline16,
+  IconGhostOutline16,
+  IconMoonOutline16,
   IconPanelLeftOutline16,
   IconSettingsOutline16,
-  IconSparkles16,
+  IconSunOutline16,
+  IconUsersOutline16,
   NewChatIcon,
 } from '../base/icons.js'
-import { setSiderCollapsed } from '../../services/settings.js'
+import { useTheme } from '../../app/theme.js'
+import { setSiderCollapsed, setThemePreference } from '../../services/settings.js'
 import { groupSessions } from '../../services/chat/sessionGroups.js'
 import {
   newChat,
@@ -26,6 +32,7 @@ import { useTasks } from '../../services/tasks.js'
 import type { SessionSummary } from '../../services/chat/types.js'
 import { Button } from '../base/Button.js'
 import { IconButton } from '../base/IconButton.js'
+import { Menu, type MenuOption } from '../base/Menu.js'
 import { Modal } from '../base/Modal.js'
 import { showToast } from '../base/toastState.js'
 import { openSettings } from '../settings/settingsDialogState.js'
@@ -33,10 +40,10 @@ import { closeMobileSider, useMobileSider } from './mobileSiderState.js'
 import { SessionItem } from './SessionItem.js'
 import { SessionSearch } from './SessionSearch.js'
 import { openGroupSettings } from './groupSettingsState.js'
-import { ThemeSwitcher } from './ThemeSwitcher.js'
 import { openWorkspace } from '../workspace/workspaceDialogState.js'
 import { openFeatureCenter } from '../features/featureCenterState.js'
 import { closeAppPage } from '../navigation/appPageState.js'
+import { pauseBrowserOverlay } from '../../services/web/browserPane.js'
 import styles from './Sider.module.css'
 
 /** 展开的侧边栏：名称与收起按钮、开启新对话、按时间分组的会话列表、底部设置；移动端放在抽屉里，收起按钮关闭抽屉 */
@@ -46,6 +53,8 @@ export const Sider = ({ mobile = false }: { mobile?: boolean }) => {
   const activeId = useChatStore((state) => state.activeId)
   const taskCount = useTasks((state) => state.tasks.length)
   const projects = useProjects((state) => state.projects)
+  const theme = useTheme()
+  const nextTheme = theme === 'dark' ? 'light' : 'dark'
   const [now, setNow] = useState(Date.now)
   const projectCounts = useMemo(() => {
     const counts = new Map<string, number>()
@@ -90,6 +99,39 @@ export const Sider = ({ mobile = false }: { mobile?: boolean }) => {
     }
   }, [])
 
+  const newChatOptions: MenuOption[] = [
+    {
+      key: 'temporary',
+      label: t('temporaryChat'),
+      icon: <IconGhostOutline16 />,
+      onSelect: () => {
+        closeAppPage()
+        startTemporaryChat()
+        closeMobileSider()
+      },
+    },
+    {
+      key: 'group',
+      label: t('newGroupChat'),
+      icon: <IconUsersOutline16 />,
+      onSelect: () => {
+        closeAppPage()
+        openGroupSettings({ kind: 'create' })
+        closeMobileSider()
+      },
+    },
+    {
+      key: 'tasks',
+      label: `${t('scheduledTasks')}${taskCount > 0 ? ` · ${taskCount}` : ''}`,
+      icon: <IconClockOutline16 />,
+      onSelect: () => {
+        closeAppPage()
+        openWorkspace('tasks')
+        closeMobileSider()
+      },
+    },
+  ]
+
   return (
     <div className={clsx(styles.sider, mobile && styles.mobile)}>
       <div className={styles.top}>
@@ -98,11 +140,7 @@ export const Sider = ({ mobile = false }: { mobile?: boolean }) => {
             <IconClawd64 />
           </span>
           <span className={styles.brandText}>
-            <span className={styles.brandTitle}>
-              <span className={styles.appName}>{t('appName')}</span>
-              <span className={styles.brandBadge}>Claude</span>
-            </span>
-            <span className={styles.brandSubtitle}>com.vcassistant</span>
+            <span className={styles.appName}>{t('appName')}</span>
           </span>
         </div>
         <IconButton
@@ -113,48 +151,48 @@ export const Sider = ({ mobile = false }: { mobile?: boolean }) => {
           onClick={() => (mobile ? closeMobileSider() : setSiderCollapsed(true))}
         />
       </div>
-      <button
-        type="button"
-        className={styles.newChat}
-        onClick={() => {
-          closeAppPage()
-          newChat()
-          closeMobileSider()
-        }}
-      >
-        <span className={styles.newChatIcon}>
-          <NewChatIcon />
-        </span>
-        {t('newChat')}
-      </button>
+      <div className={styles.newChatRow}>
+        <button
+          type="button"
+          className={styles.newChat}
+          onClick={() => {
+            closeAppPage()
+            newChat()
+            closeMobileSider()
+          }}
+        >
+          <span className={styles.newChatIcon}>
+            <NewChatIcon />
+          </span>
+          {t('newChat')}
+        </button>
+        <Menu options={newChatOptions}>
+          {({ toggle }) => (
+            <button
+              type="button"
+              className={styles.newChatMenuButton}
+              aria-label={t('moreNewChatOptions')}
+              title={t('moreNewChatOptions')}
+              onClick={toggle}
+            >
+              <IconChevronDownOutline14 />
+            </button>
+          )}
+        </Menu>
+      </div>
       <div className={styles.navStack}>
         <button
           type="button"
           className={clsx(styles.settings, styles.workspaceEntry)}
           onClick={() => {
-            closeAppPage()
-            startTemporaryChat()
+            openWorkspace('files')
             closeMobileSider()
           }}
         >
           <span className={styles.settingsIcon}>
-            <IconDataOutline16 />
+            <IconBookOutline16 />
           </span>
-          <span className={styles.settingsLabel}>{t('temporaryChat')}</span>
-        </button>
-        <button
-          type="button"
-          className={clsx(styles.settings, styles.workspaceEntry)}
-          onClick={() => {
-            closeAppPage()
-            openGroupSettings({ kind: 'create' })
-            closeMobileSider()
-          }}
-        >
-          <span className={styles.settingsIcon}>
-            <IconSparkles16 />
-          </span>
-          <span className={styles.settingsLabel}>{t('newGroupChat')}</span>
+          <span className={styles.settingsLabel}>{t('knowledgeBase')}</span>
         </button>
         <button
           type="button"
@@ -165,36 +203,9 @@ export const Sider = ({ mobile = false }: { mobile?: boolean }) => {
           }}
         >
           <span className={styles.settingsIcon}>
-            <IconPalette16 />
+            <IconAppsOutline16 />
           </span>
-          <span className={styles.settingsLabel}>功能中心</span>
-        </button>
-        <button
-          type="button"
-          className={clsx(styles.settings, styles.workspaceEntry)}
-          onClick={() => {
-            openWorkspace('files')
-            closeMobileSider()
-          }}
-        >
-          <span className={styles.settingsIcon}>
-            <IconBrowseOutline16 />
-          </span>
-          <span className={styles.settingsLabel}>知识库</span>
-        </button>
-        <button
-          type="button"
-          className={clsx(styles.settings, styles.workspaceEntry)}
-          onClick={() => {
-            openWorkspace('tasks')
-            closeMobileSider()
-          }}
-        >
-          <span className={styles.settingsIcon}>
-            <IconDataOutline16 />
-          </span>
-          <span className={styles.settingsLabel}>定时任务</span>
-          {taskCount > 0 ? <span className={styles.navBadge}>{taskCount}</span> : null}
+          <span className={styles.settingsLabel}>{t('featureCenter')}</span>
         </button>
       </div>
       <div className={styles.listWrap}>
@@ -250,7 +261,7 @@ export const Sider = ({ mobile = false }: { mobile?: boolean }) => {
                     }}
                   >
                     <span className={styles.projectIcon}>
-                      <IconDataOutline16 />
+                      <IconFolderOutline16 />
                     </span>
                     <span className={styles.projectName}>{project.name}</span>
                     <span className={styles.projectCount}>
@@ -265,7 +276,16 @@ export const Sider = ({ mobile = false }: { mobile?: boolean }) => {
         {searching ? null : (
           <div className={styles.list} onClick={closeAppPage}>
             {groups.length === 0 ? (
-              <div className={styles.emptyState}>暂无会话，开始一段新对话吧。</div>
+              <div className={styles.emptyState}>
+                <svg className={styles.emptySketch} viewBox="0 0 48 48" aria-hidden="true">
+                  <path d="M14 7h13l7 7v25a2 2 0 0 1-2 2H14a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2z" />
+                  <path d="M27 7v7h7" />
+                  <path d="M17 21h11M17 26h8M17 31h5" />
+                  <path d="M30.5 35.5l8.5-8.5 3 3-8.5 8.5-3.8.8z" />
+                  <path d="M37.5 27.5l3 3" />
+                </svg>
+                <span>{t('siderEmptySessions')}</span>
+              </div>
             ) : (
               groups.map((group) => (
                 <div key={group.key} className={styles.section}>
@@ -285,20 +305,30 @@ export const Sider = ({ mobile = false }: { mobile?: boolean }) => {
         )}
       </div>
       <div className={styles.bottom}>
-        <ThemeSwitcher />
-        <button
-          type="button"
-          className={styles.settings}
-          onClick={() => {
-            openSettings('appearance')
-            closeMobileSider()
-          }}
-        >
-          <span className={styles.settingsIcon}>
-            <IconSettingsOutline16 />
-          </span>
-          <span className={styles.settingsLabel}>{t('settings')}</span>
-        </button>
+        <div className={styles.bottomRow}>
+          <button
+            type="button"
+            className={styles.settings}
+            onClick={() => {
+              openSettings('appearance')
+              closeMobileSider()
+            }}
+          >
+            <span className={styles.settingsIcon}>
+              <IconSettingsOutline16 />
+            </span>
+            <span className={styles.settingsLabel}>{t('settings')}</span>
+          </button>
+          <button
+            type="button"
+            className={styles.themeToggle}
+            onClick={() => setThemePreference(nextTheme)}
+            aria-label={nextTheme === 'dark' ? '切换到深色主题' : '切换到浅色主题'}
+            title={nextTheme === 'dark' ? '切换到深色主题' : '切换到浅色主题'}
+          >
+            {theme === 'dark' ? <IconSunOutline16 /> : <IconMoonOutline16 />}
+          </button>
+        </div>
       </div>
       {deleting ? (
         <Modal
@@ -346,6 +376,14 @@ export const MobileSider = () => {
   const open = useMobileSider((state) => state.open)
   const [mounted, setMounted] = useState(open)
   const [visible, setVisible] = useState(open)
+
+  // 抽屉挂载期间（含收起动画）都暂停原生浏览器浮层，避免盖住抽屉。
+  useEffect(() => {
+    if (!mounted) {
+      return
+    }
+    return pauseBrowserOverlay()
+  }, [mounted])
 
   useEffect(() => {
     if (open) {

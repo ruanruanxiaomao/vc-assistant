@@ -78,7 +78,7 @@
 
   small {
     color: var(--accent);
-    font-size: 10.5px;
+    font-size: 12px;
   }
 }
 
@@ -90,17 +90,6 @@
   border-radius: 10px;
   background: var(--accent-soft);
   color: var(--accent);
-}
-
-.back {
-  align-self: flex-start;
-  padding: 8px 12px;
-  border: 1px solid var(--border-hairline);
-  border-radius: 10px;
-  background: var(--glass-surface);
-  color: var(--text-primary);
-  font: inherit;
-  cursor: pointer;
 }
 
 /* 模块原本为弹窗设计，页面模式下由 PageShell 统一滚动，避免固定高度裁切。 */

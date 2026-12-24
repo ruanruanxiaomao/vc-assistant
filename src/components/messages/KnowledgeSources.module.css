@@ -10,7 +10,7 @@
   align-items: center;
   gap: 6px;
   color: var(--text-muted);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
   letter-spacing: 0.03em;
 
@@ -24,7 +24,7 @@
     border-radius: 999px;
     background: var(--accent-soft);
     color: var(--accent);
-    font-size: 10px;
+    font-size: 12px;
     font-weight: 600;
   }
 }
@@ -73,7 +73,7 @@
   border-radius: 8px;
   background: var(--accent-soft);
   color: var(--accent);
-  font-size: 9px;
+  font-size: 12px;
   font-weight: 700;
 }
 
@@ -99,7 +99,7 @@
   display: -webkit-box;
   overflow: hidden;
   color: var(--text-secondary);
-  font-size: 11.5px;
+  font-size: 12px;
   line-height: 16px;
   word-break: break-word;
   -webkit-box-orient: vertical;
@@ -109,7 +109,7 @@
 .path {
   overflow: hidden;
   color: var(--text-muted);
-  font-size: 10.5px;
+  font-size: 12px;
   line-height: 15px;
   white-space: nowrap;
   text-overflow: ellipsis;

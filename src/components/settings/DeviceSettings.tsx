@@ -35,7 +35,7 @@ import {
 } from '../../services/systemAccess/shell.js'
 import { getDeviceStatus, listInstalledApps } from '../../services/systemAccess/device.js'
 import {
-  deleteAuthorizedFile,
+  clearAuthorizedFiles,
   importAuthorizedFiles,
   listAuthorizedFiles,
 } from '../../services/systemAccess/files.js'
@@ -47,8 +47,7 @@ import type {
 import { Button } from '../base/Button.js'
 import { Modal } from '../base/Modal.js'
 import { showToast } from '../base/toastState.js'
-import { DocumentFilesPanel } from '../systemAccess/PdfFilesPanel.js'
-import { PhoneFilesPanel } from '../systemAccess/PhoneFilesPanel.js'
+import { PhoneStoragePanel } from '../systemAccess/PhoneStoragePanel.js'
 import shared from './SettingsShared.module.css'
 import styles from './DeviceSettings.module.css'
 
@@ -84,7 +83,7 @@ export const DeviceSettings = () => {
   const [apps, setApps] = useState<InstalledApp[]>([])
   const [files, setFiles] = useState<AuthorizedFile[]>(() => listAuthorizedFiles())
   const [busy, setBusy] = useState(false)
-  const [deleting, setDeleting] = useState<AuthorizedFile | null>(null)
+  const [clearAuthorizedPrompt, setClearAuthorizedPrompt] = useState(false)
   const fileRef = useRef<HTMLInputElement>(null)
 
   const refreshFiles = useCallback(() => setFiles(listAuthorizedFiles()), [])
@@ -182,8 +181,6 @@ export const DeviceSettings = () => {
     }
   }
 
-  const textFiles = files.filter((file) => !file.kind || file.kind === 'text')
-
   return (
     <section className={shared.card} aria-labelledby="device-settings-title">
       <header className={shared.header}>
@@ -202,8 +199,9 @@ export const DeviceSettings = () => {
       </header>
 
       <div className={shared.notice}>
-        只有在 Agent 模式且对应开关开启时，AI 才能调用设备工具。工具结果会发送到当前配置的模型
-        API；关闭后不再提供工具，但已发送内容无法撤回，已导入文件也不会自动删除。
+        只有在 Agent
+        模式、能力模式设为「完整权限」且对应开关开启时，AI
+        才能调用本页设备工具。工具结果会发送到当前配置的模型 API；关闭后不再提供工具，但已发送内容无法撤回，已导入文件也不会自动删除。
       </div>
 
       <div className={styles.groupTitle}>设备信息</div>
@@ -311,10 +309,10 @@ export const DeviceSettings = () => {
       <div className={shared.block}>
         <div className={shared.blockHeading}>
           <div>
-            <h3>文本与资料文件</h3>
+            <h3>授权文件</h3>
             <p>
-              逐个选择 UTF-8 文本文件并导入应用私有工作区，单文件最大 500KB，文本总计最多 16MB。PDF
-              使用下方专用入口，在本机提取文字。
+              从本地选择文本或 PDF / Word / Excel / PowerPoint / EPUB 文档，在本机保存副本并提取文本。文件在知识库的
+              system-files/ 目录查看和移除，不再在设置里重复维护列表。
             </p>
           </div>
           <label className={shared.switch}>
@@ -327,20 +325,32 @@ export const DeviceSettings = () => {
             允许读取
           </label>
         </div>
-        <Button
-          variant="outlined"
-          size="s"
-          disabled={!enabled || !filesEnabled || busy}
-          onClick={() => fileRef.current?.click()}
-        >
-          选择并授权文件
-        </Button>
+        <div className={styles.actions}>
+          <Button
+            variant="outlined"
+            size="s"
+            disabled={!enabled || !filesEnabled || busy}
+            onClick={() => fileRef.current?.click()}
+          >
+            选择并授权文件
+          </Button>
+          {files.length > 0 ? (
+            <Button
+              variant="dangerOutlined"
+              size="s"
+              disabled={busy}
+              onClick={() => setClearAuthorizedPrompt(true)}
+            >
+              清空全部授权文件
+            </Button>
+          ) : null}
+        </div>
         <input
           ref={fileRef}
           hidden
           type="file"
           multiple
-          accept=".txt,.md,.json,.csv,.log,.xml,.yaml,.yml,.js,.ts,.tsx,.py,.java,.kt,.html,.css,text/*,application/json"
+          accept=".txt,.md,.json,.csv,.tsv,.log,.xml,.yaml,.yml,.js,.ts,.tsx,.py,.java,.kt,.html,.css,.pdf,.docx,.xlsx,.xls,.pptx,.epub,text/*,application/json,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.presentationml.presentation,application/epub+zip"
           onChange={async (event) => {
             const selected = Array.from(event.currentTarget.files ?? [])
             event.currentTarget.value = ''
@@ -361,37 +371,19 @@ export const DeviceSettings = () => {
             }
           }}
         />
-        <div className={styles.fileList}>
-          {textFiles.length === 0 ? (
-            <div className={shared.empty}>还没有授权文本文件。</div>
-          ) : (
-            textFiles.map((file) => (
-              <div className={shared.file} key={file.id}>
-                <div>
-                  <strong>{file.name}</strong>
-                  <span>
-                    {formatBytes(file.size)} · {file.characters.toLocaleString()} 字符
-                  </span>
-                </div>
-                <Button variant="dangerOutlined" size="s" onClick={() => setDeleting(file)}>
-                  移除
-                </Button>
-              </div>
-            ))
-          )}
+        <div className={shared.empty}>
+          {files.length === 0
+            ? '还没有授权文件。'
+            : `已授权 ${files.length} 个文件，共约 ${formatBytes(files.reduce((sum, file) => sum + file.size, 0))}；可在知识库的 system-files/ 中查看或移除。`}
         </div>
-      </div>
-
-      <div className={shared.block}>
-        <DocumentFilesPanel />
       </div>
 
       <div className={shared.block}>
         <div className={shared.blockHeading}>
           <div>
-            <h3>手机文件夹扫描</h3>
+            <h3>手机存储</h3>
             <p>
-              只扫描你主动选择的一个手机文件夹，可查看文件名、类型和大小，再导入所需文件；不申请全盘存储权限。
+              授权所有文件访问后可浏览共享存储、分析空间占用并清理文件；删除先进入应用回收站，可撤销。
             </p>
           </div>
           <label className={shared.switch}>
@@ -401,10 +393,10 @@ export const DeviceSettings = () => {
               disabled={!enabled}
               onChange={(event) => setSystemPhoneFilesEnabled(event.target.checked)}
             />
-            允许扫描
+            允许读写
           </label>
         </div>
-        <PhoneFilesPanel />
+        <PhoneStoragePanel />
       </div>
 
       <div className={styles.groupTitle}>自动化能力</div>
@@ -619,30 +611,30 @@ export const DeviceSettings = () => {
         </div>
       </div>
 
-      {deleting ? (
+      {clearAuthorizedPrompt ? (
         <Modal
-          title="移除授权文件"
-          onClose={() => setDeleting(null)}
+          title="清空授权文件"
+          onClose={() => setClearAuthorizedPrompt(false)}
           footer={
             <>
-              <Button variant="outlined" onClick={() => setDeleting(null)}>
+              <Button variant="outlined" onClick={() => setClearAuthorizedPrompt(false)}>
                 {t('cancel')}
               </Button>
               <Button
                 variant="danger"
                 onClick={async () => {
-                  await deleteAuthorizedFile(deleting.id)
+                  await clearAuthorizedFiles()
                   refreshFiles()
-                  setDeleting(null)
-                  showToast('授权已移除，AI 将无法再读取该文件')
+                  setClearAuthorizedPrompt(false)
+                  showToast('全部授权文件、提取文本和授权记录已移除')
                 }}
               >
-                确认移除
+                确认清空
               </Button>
             </>
           }
         >
-          确定移除“{deleting.name}”的授权吗？应用私有副本也会被删除。
+          将删除所有授权文件的应用内副本、提取文本和授权记录，AI 将无法再读取。
         </Modal>
       ) : null}
     </section>

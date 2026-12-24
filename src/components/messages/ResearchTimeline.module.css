@@ -4,7 +4,7 @@
 
 .body {
   max-height: 320px;
-  padding: 6px 14px 16px 40px;
+  padding: 6px 14px 16px 12px;
   overflow-y: auto;
   overscroll-behavior: contain;
   scrollbar-width: thin;
@@ -35,35 +35,77 @@
     top: 15px;
     bottom: -10px;
     width: 1px;
-    background: color-mix(in srgb, var(--dsw-alias-label-dimmed) 72%, transparent);
+    background: linear-gradient(
+      to bottom,
+      color-mix(in srgb, var(--text-muted) 46%, transparent),
+      color-mix(in srgb, var(--accent) 34%, transparent)
+    );
+    transform-origin: top;
+    animation: research-spine-draw 0.46s cubic-bezier(0.22, 1, 0.36, 1) both;
   }
 }
 
+/* 未开始：暖灰空心环；进行中：铜环 + 极慢呼吸内核；完成：铜实心 + 小对勾落定。 */
 .dot {
   position: relative;
   flex-shrink: 0;
+  box-sizing: border-box;
   width: 9px;
   height: 9px;
   margin-top: 5px;
+  border: 1.5px solid color-mix(in srgb, var(--text-muted) 44%, transparent);
   border-radius: 50%;
-  background: color-mix(in srgb, var(--dsw-alias-label-tertiary) 38%, transparent);
+  background: transparent;
   transition:
-    background-color 0.25s,
-    box-shadow 0.25s;
-}
+    background-color 0.22s ease-out,
+    border-color 0.22s ease-out;
 
-.dotDone {
-  background: color-mix(in srgb, var(--accent) 72%, var(--dsw-alias-label-tertiary));
+  &::before {
+    content: '';
+    position: absolute;
+    inset: 1px;
+    border-radius: 50%;
+    background: var(--accent);
+    opacity: 0;
+    transform: scale(0.5);
+  }
 }
 
 .dotRunning {
-  background: var(--accent);
-  box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 38%, transparent);
-  animation: research-ping 1.8s cubic-bezier(0, 0, 0.2, 1) infinite;
+  border-color: var(--accent);
+
+  &::before {
+    animation: research-core-breathe 1.8s ease-in-out infinite;
+  }
+}
+
+.dotDone {
+  border-color: transparent;
+  background: color-mix(in srgb, var(--accent) 82%, var(--text-muted));
+  animation: research-node-settle 0.22s ease-out both;
+
+  &::before {
+    inset: auto;
+    top: 50%;
+    left: 50%;
+    width: 4px;
+    height: 2px;
+    border-left: 1.2px solid var(--dsw-alias-label-primary-foreground);
+    border-bottom: 1.2px solid var(--dsw-alias-label-primary-foreground);
+    border-radius: 0;
+    background: transparent;
+    opacity: 1;
+    transform: translate(-50%, -62%) rotate(-45deg);
+  }
 }
 
 .stepError .dot {
+  border-color: transparent;
   background: var(--dsw-alias-state-error-primary);
+
+  &::before {
+    display: none;
+  }
 }
 
 .stepError .label {
@@ -90,13 +132,35 @@
   word-break: break-word;
 }
 
-@keyframes research-ping {
-  0% {
-    box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent) 34%, transparent);
-  }
-  70%,
+@keyframes research-core-breathe {
+  0%,
   100% {
-    box-shadow: 0 0 0 5px color-mix(in srgb, var(--accent) 0%, transparent);
+    opacity: 0.55;
+    transform: scale(0.82);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes research-node-settle {
+  0% {
+    transform: scale(1.16);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 16%, transparent);
+  }
+  100% {
+    transform: scale(1);
+    box-shadow: 0 0 0 0 transparent;
+  }
+}
+
+@keyframes research-spine-draw {
+  from {
+    transform: scaleY(0);
+  }
+  to {
+    transform: scaleY(1);
   }
 }
 
@@ -113,7 +177,14 @@
 
 @media (prefers-reduced-motion: reduce) {
   .step,
-  .dotRunning {
+  .step:not(:last-child)::before,
+  .dotDone,
+  .dotRunning::before {
     animation: none;
+  }
+
+  .dotRunning::before {
+    opacity: 0.85;
+    transform: none;
   }
 }

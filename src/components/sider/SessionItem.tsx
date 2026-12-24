@@ -4,8 +4,8 @@ import { useTranslate } from '../../i18n/index.js'
 import {
   IconEditOutline16,
   IconEllipsisOutline16,
-  IconSparkles16,
   IconTrashOutline16,
+  IconUsersOutline16,
 } from '../base/icons.js'
 import { renameSession, selectSession } from '../../services/chat/store.js'
 import type { SessionSummary } from '../../services/chat/types.js'
@@ -62,8 +62,8 @@ export const SessionItem = memo(function SessionItem({
     >
       <div className={styles.title}>
         {session.group ? (
-          <span className={styles.groupMark} title="AI 讨论组">
-            <IconSparkles16 />
+          <span className={styles.groupMark} title={t('aiGroupLabel')}>
+            <IconUsersOutline16 />
           </span>
         ) : null}
         {displayTitle}

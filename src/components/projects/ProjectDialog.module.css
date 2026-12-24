@@ -1,11 +1,18 @@
 .dialog {
   width: 560px;
   max-width: calc(100vw - 24px);
+  max-height: calc(100vh - 24px);
+  max-height: calc(100dvh - 24px);
 }
 
 .main {
+  flex: 1;
+  min-height: 0;
   max-height: min(68dvh, 620px);
   overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-y;
 }
 
 .fields {
@@ -55,7 +62,7 @@
   h3 {
     margin: 0;
     color: var(--text-primary);
-    font-family: var(--dsw-font-family-heading);
+    font-family: var(--dsw-font-family);
     font-size: 15px;
     font-weight: 600;
   }
@@ -80,7 +87,17 @@
   gap: 4px;
 }
 
+.sessionRow {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
 .sessionItem {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
   padding: 8px 10px;
   border: none;
   border-radius: 10px;
@@ -89,11 +106,17 @@
   font: inherit;
   font-size: 13.5px;
   text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   cursor: pointer;
 
   &:hover {
     background: var(--accent-soft);
   }
+}
+
+.sessionRow > button:last-child {
+  flex-shrink: 0;
 }
 
 .pathList {
@@ -156,7 +179,7 @@
 
 .readingHint {
   color: var(--text-muted);
-  font-size: 11.5px;
+  font-size: 12px;
 }
 
 .readingList {
@@ -193,4 +216,24 @@
   margin-top: 16px;
   color: var(--text-secondary);
   font-size: 12.5px;
+}
+
+@media not all and (min-width: 1024px) {
+  .dialog {
+    width: calc(100vw - 16px);
+    max-width: calc(100vw - 16px);
+    max-height: calc(100vh - 16px);
+    max-height: calc(100dvh - 16px);
+    padding: 16px;
+    border-radius: 18px;
+  }
+
+  .main {
+    max-height: none;
+  }
+
+  .section {
+    margin-top: 14px;
+    padding: 12px;
+  }
 }

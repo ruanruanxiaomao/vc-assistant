@@ -15,6 +15,30 @@
   min-width: 0;
 }
 
+@media not all and (min-width: 1024px) {
+  /* 移动端抽屉拉出时，主画布像一张被推远的纸页，产生原生级景深。 */
+  .main {
+    overflow: hidden;
+    transform-origin: left center;
+    transition:
+      transform 300ms cubic-bezier(0.22, 1, 0.36, 1),
+      border-radius 300ms cubic-bezier(0.22, 1, 0.36, 1),
+      box-shadow 300ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .mainDrawerOpen {
+    border-radius: 0 20px 20px 0;
+    box-shadow: 0 18px 50px -12px rgba(28, 24, 19, 0.34);
+    transform: translateX(28px) scale(0.965);
+  }
+}
+
+@media not all and (min-width: 1024px) and (prefers-reduced-motion: reduce) {
+  .main {
+    transition: none;
+  }
+}
+
 .content {
   position: relative;
   flex: 1;

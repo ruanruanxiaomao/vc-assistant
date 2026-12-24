@@ -13,7 +13,7 @@
   h3 {
     margin: 0;
     color: var(--text-primary);
-    font-family: var(--dsw-font-family-heading);
+    font-family: var(--dsw-font-family);
     font-size: 22px;
     line-height: 28px;
     font-weight: 500;
@@ -86,7 +86,7 @@
     display: block;
     margin-top: 4px;
     color: var(--text-muted);
-    font-size: 11px;
+    font-size: 12px;
   }
 }
 
@@ -95,7 +95,7 @@
   border-radius: 999px;
   background: var(--accent-soft);
   color: var(--accent);
-  font-size: 10.5px;
+  font-size: 12px;
   font-weight: 700;
 }
 

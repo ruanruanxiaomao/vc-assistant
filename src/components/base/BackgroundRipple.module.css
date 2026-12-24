@@ -16,3 +16,14 @@
   background-size: cover;
   background-repeat: no-repeat;
 }
+
+/* Static fallback before WebGL boots and for browsers without WebGL2. */
+body[data-ds-dark-theme] .layer {
+  background-image:
+    radial-gradient(52rem 34rem at 8% -12%, rgba(224, 130, 98, 0.24), transparent 62%),
+    radial-gradient(44rem 30rem at 96% 2%, rgba(143, 170, 126, 0.12), transparent 60%),
+    radial-gradient(40rem 26rem at 84% 46%, rgba(143, 170, 126, 0.08), transparent 64%),
+    radial-gradient(34rem 24rem at 18% 62%, rgba(181, 104, 69, 0.18), transparent 66%),
+    radial-gradient(60rem 42rem at 50% 112%, rgba(150, 116, 60, 0.14), transparent 68%),
+    linear-gradient(135deg, var(--bg-app) 0%, var(--bg-app) 55%, var(--bg-sidebar) 100%);
+}

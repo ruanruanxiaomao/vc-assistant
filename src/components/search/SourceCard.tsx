@@ -1,6 +1,10 @@
 import clsx from 'clsx'
 import { IconRightUpOutline14 } from '../base/icons.js'
 import { getSiteName, type Source } from '../../services/chat/view.js'
+import { useSettings } from '../../services/settings.js'
+import { useChatStore } from '../../services/chat/store.js'
+import { isBrowserPaneAvailable, openBrowserPane } from '../../services/web/browserPane.js'
+import { showToast } from '../base/toastState.js'
 import { formatDate } from '../../utils/format.js'
 import { SiteLogo } from './SiteLogo.js'
 import styles from './SourceCard.module.css'
@@ -23,6 +27,8 @@ export const SourceCard = ({
 }) => {
   const date = formatPublishedAt(source.publishedAt)
   const domain = getSiteName(source.url) || source.siteName
+  const browserControlEnabled = useSettings((state) => state.browserControlEnabled)
+  const canOpenInPane = browserControlEnabled && isBrowserPaneAvailable()
   return (
     <a
       className={styles.anchor}
@@ -30,6 +36,24 @@ export const SourceCard = ({
       target="_blank"
       rel="noopener,noreferrer"
       aria-label={`${source.title}${domain ? ` (${domain})` : ''}`}
+      title={canOpenInPane ? '在内置浏览器打开' : undefined}
+      onClick={(event) => {
+        if (
+          !canOpenInPane ||
+          event.defaultPrevented ||
+          event.button !== 0 ||
+          event.metaKey ||
+          event.ctrlKey ||
+          event.shiftKey ||
+          event.altKey
+        ) {
+          return
+        }
+        event.preventDefault()
+        void openBrowserPane(source.url, useChatStore.getState().activeId).catch((error) =>
+          showToast(error instanceof Error ? error.message : String(error))
+        )
+      }}
     >
       <div className={clsx(styles.card, variant === 'preview' && styles.preview, className)}>
         <div className={styles.sourceHeader}>

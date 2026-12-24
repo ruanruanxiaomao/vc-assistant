@@ -74,6 +74,7 @@ export const Markdown = memo(function Markdown({
   disableLink,
   sources,
   onRender,
+  marginToc = false,
 }: {
   content: string
   loading: boolean
@@ -82,6 +83,7 @@ export const Markdown = memo(function Markdown({
   disableLink: boolean
   sources?: Source[]
   onRender?: () => void
+  marginToc?: boolean
 }) {
   const scrollToBottom = useScrollToBottom()
   const throttledMarkdown = useThrottleMarkdownRender(content, loading)
@@ -103,6 +105,7 @@ export const Markdown = memo(function Markdown({
       ast={ast}
       loading={loading}
       onUpdate={scrollToBottom}
+      marginToc={marginToc}
     />
   ) : null
 })
