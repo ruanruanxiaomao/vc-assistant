@@ -7,7 +7,7 @@ import {
   toOpenAiMessages,
 } from '../api/openai.js'
 import { searchWeb } from '../api/searchRouter.js'
-import { hasAgentCheckpoint, streamAgentChat } from '../agent/agent.js'
+import { GLOBAL_RESPONSE_GUIDANCE, hasAgentCheckpoint, streamAgentChat } from '../agent/agent.js'
 import { describeReadAloudError, enqueueReadAloud } from '../speech/readAloud.js'
 import { showToast } from '../../components/base/toastState.js'
 import { mentionedParticipant, type GroupParticipant } from './group.js'
@@ -678,7 +678,7 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
                   prepared.question.id,
                 ]),
               })
-          const baseSystem = `${resolvedSystem}\n\n${thinkingLevelPrompt(level)}${buildMemoryContext(relevantMemories)}${skillContext.prompt}${compactionContext}${personaContext}${projectContext}${workspaceMountContext}${historyContext}`
+          const baseSystem = `${resolvedSystem}\n\n${GLOBAL_RESPONSE_GUIDANCE}\n\n${thinkingLevelPrompt(level)}${buildMemoryContext(relevantMemories)}${skillContext.prompt}${compactionContext}${personaContext}${projectContext}${workspaceMountContext}${historyContext}`
           const system = personalizeSystemPrompt(
             baseSystem,
             settings.userProfile,

@@ -6,8 +6,20 @@ import {
   connectorSummary,
   parseKyImport,
 } from '../../connectors/kyNext.js'
-import { deliverWorkspaceFileToKy, sendToKyInbox } from '../../bridge/localAiServer.js'
+import {
+  deliverWorkspaceFileToKy,
+  KY_DELIVERABLE_EXT_RE,
+  sendJsonToKyInbox,
+  sendToKyInbox,
+} from '../../bridge/localAiServer.js'
+import {
+  detectKyJsonModule,
+  kyExportSlug,
+  normalizeKyReaderPayload,
+  type KyTargetModule,
+} from '../../bridge/kyDeliveryProtocol.js'
 import { getFlashcardsSnapshot, saveFlashcards } from '../../flashcards/store.js'
+import { useKyDeliveryStore } from '../../bridge/kyDeliveryStore.js'
 import { AgentTools } from '../agentToolsPlugin.js'
 import { readUrl } from '../pageReader.js'
 import type { ToolExecution } from '../toolRuntime.js'
@@ -20,7 +32,7 @@ import {
 } from '../toolRuntime.js'
 
 export const runKyTools = async (execution: ToolExecution): Promise<string | undefined> => {
-  const { name, args, context, signal } = execution
+  const { name, args, rawArgs, context, signal } = execution
   switch (name) {
     case 'import_ky_bundle': {
       requireAgentTools()
@@ -144,21 +156,133 @@ export const runKyTools = async (execution: ToolExecution): Promise<string | und
       if (!(await canReadWorkspacePath(path))) {
         throw new Error('无法发送：授权文件、手机导入文件或已停用技能不能通过通用工具投递')
       }
-      if (!path || !/\.(md|markdown|txt|pdf|epub|html?|htm)$/i.test(path)) {
+      if (!path || !KY_DELIVERABLE_EXT_RE.test(path)) {
         throw new Error(
-          '请提供工作区内 .md / .markdown / .txt / .pdf / .epub / .html 文件的相对路径'
+          '请提供工作区内 .json / .md / .markdown / .txt / .pdf / .epub / .html / .htm 文件的相对路径'
         )
       }
       const info = await AgentTools.stat({ path })
       if (info.type !== 'file') {
         throw new Error('目标不是文件')
       }
-      const result = await deliverWorkspaceFileToKy(path)
+      const result = await deliverWorkspaceFileToKy(path, {
+        openImmediately: true,
+        ...(context.sessionId ? { conversationId: context.sessionId } : {}),
+      })
       return JSON.stringify({
         sent: true,
         via: result.via,
         name: result.name,
         inboxCount: result.count,
+        ...(result.targetModule ? { targetModule: result.targetModule } : {}),
+      })
+    }
+    case 'publish_ky_reader': {
+      requireAgentTools()
+      let rawParagraphs: unknown = rawArgs.paragraphs
+      if (rawParagraphs === undefined && args.paragraphs.trim()) {
+        try {
+          rawParagraphs = JSON.parse(args.paragraphs) as unknown
+        } catch {
+          throw new Error('paragraphs 不是合法 JSON 数组')
+        }
+      }
+      const article = normalizeKyReaderPayload({
+        headline: args.headline || rawArgs.headline,
+        ...(args.deck ? { deck: args.deck } : {}),
+        ...(args.category ? { category: args.category } : {}),
+        ...(args.source ? { source: args.source } : {}),
+        paragraphs: rawParagraphs,
+      })
+      const path = normalizeWorkspacePath(
+        `ky-exports/reader/${kyExportSlug(String(article.headline))}.json`
+      )
+      const jsonText = JSON.stringify(article, null, 2)
+      await writeWorkspaceFileWithChange(path, jsonText, context)
+      const autoPush = args.autoPush === '' || args.autoPush !== 'false'
+      let pushedToKy = false
+      let inboxCount = 0
+      const pushTitle = `${String(article.headline)}.json`
+      if (autoPush) {
+        inboxCount = await sendJsonToKyInbox(
+          pushTitle,
+          { articles: [article] },
+          {
+            targetModule: 'reader',
+            openImmediately: true,
+            ...(context.sessionId ? { conversationId: context.sessionId } : {}),
+          }
+        )
+        useKyDeliveryStore.getState().recordDelivery(path, {
+          title: pushTitle,
+          targetModule: 'reader',
+          sentAt: Date.now(),
+        })
+        pushedToKy = true
+      }
+      const paragraphCount = (article.paragraphs as unknown[][]).length
+      const sentenceCount = (article.paragraphs as unknown[][][]).reduce(
+        (sum, group) => sum + group.length,
+        0
+      )
+      return JSON.stringify({
+        saved: path,
+        pushedToKy,
+        inboxCount,
+        module: 'reader',
+        paragraphCount,
+        sentenceCount,
+        note: pushedToKy
+          ? '已落盘留档并通过 MCP 实时投递 KY；KY 在线时会立即拉取、入库并自动打开这篇精读。'
+          : '已落盘留档（autoPush=false 未投递），可用 send_file_to_ky 按 path 重发。',
+      })
+    }
+    case 'publish_ky_json': {
+      requireAgentTools()
+      let payload: unknown = rawArgs.json
+      if (payload === undefined && args.json.trim()) {
+        try {
+          payload = JSON.parse(args.json) as unknown
+        } catch {
+          throw new Error('json 参数不是合法 JSON')
+        }
+      }
+      const serialized = JSON.stringify(payload)
+      if (!serialized) {
+        throw new Error('json 内容为空')
+      }
+      const title = args.title.trim().replace(/\.json$/i, '') || 'ky-export'
+      const hint = args.targetModule || 'auto'
+      const detected = detectKyJsonModule(payload)
+      const targetModule: KyTargetModule =
+        hint !== 'auto'
+          ? (hint as KyTargetModule)
+          : detected === 'bundle' || detected === 'generic-json'
+            ? 'auto'
+            : detected
+      const path = normalizeWorkspacePath(`ky-exports/${kyExportSlug(title)}.json`)
+      await writeWorkspaceFileWithChange(path, JSON.stringify(payload, null, 2), context)
+      const autoPush = args.autoPush === '' || args.autoPush !== 'false'
+      let inboxCount = 0
+      if (autoPush) {
+        const pushTitle = `${title}.json`
+        inboxCount = await sendJsonToKyInbox(pushTitle, payload, {
+          targetModule,
+          openImmediately: true,
+          ...(context.sessionId ? { conversationId: context.sessionId } : {}),
+        })
+        useKyDeliveryStore.getState().recordDelivery(path, {
+          title: pushTitle,
+          targetModule,
+          sentAt: Date.now(),
+        })
+      }
+      return JSON.stringify({
+        saved: path,
+        pushedToKy: autoPush,
+        inboxCount,
+        detectedModule: detected,
+        targetModule,
       })
     }
     case 'save_reading': {

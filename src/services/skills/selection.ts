@@ -1,7 +1,26 @@
 import { create } from 'zustand'
+import { DEPRECATED_BUILTIN_SKILLS, SKILL_ALIASES } from './builtinSkills.js'
 
 const STORAGE_KEY = 'vc-assistant:selected-skills'
 export const DRAFT_SESSION_KEY = '__draft__'
+
+const normalizeSelected = (values: unknown): string[] => {
+  if (!Array.isArray(values)) {
+    return []
+  }
+  const normalized = new Set<string>()
+  for (const item of values) {
+    if (typeof item !== 'string') {
+      continue
+    }
+    const next = SKILL_ALIASES[item] ?? item
+    if (DEPRECATED_BUILTIN_SKILLS.includes(next)) {
+      continue
+    }
+    normalized.add(next)
+  }
+  return [...normalized]
+}
 
 const load = (): Record<string, string[]> => {
   try {
@@ -10,12 +29,7 @@ const load = (): Record<string, string[]> => {
       return {}
     }
     return Object.fromEntries(
-      Object.entries(parsed).map(([key, value]) => [
-        key,
-        Array.isArray(value)
-          ? [...new Set(value.filter((item): item is string => typeof item === 'string'))]
-          : [],
-      ])
+      Object.entries(parsed).map(([key, value]) => [key, normalizeSelected(value)])
     )
   } catch {
     return {}

@@ -38,6 +38,7 @@ const READONLY_TOOLS = new Set([
   'academic_search',
   'web_search',
   'import_ky_bundle',
+  'list_archive',
 ])
 
 const WORKSPACE_TOOLS = new Set([
@@ -45,6 +46,10 @@ const WORKSPACE_TOOLS = new Set([
   'append_to_file',
   'delete_file',
   'copy_file',
+  'move_file',
+  'mkdir',
+  'zip_files',
+  'unzip_file',
   'generate_pdf',
   'generate_document',
   'create_scheduled_task',
@@ -59,6 +64,8 @@ const WORKSPACE_TOOLS = new Set([
   'save_web_article',
   'add_mcp_server',
   'send_file_to_ky',
+  'publish_ky_reader',
+  'publish_ky_json',
   'save_reading',
   'browser_open',
   'browser_login',

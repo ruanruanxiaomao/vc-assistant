@@ -48,3 +48,37 @@ test('browser_act requires action', () => {
   assert.throws(() => prepareToolArguments('browser_act', {}), /action/)
   assert.equal(prepareToolArguments('browser_act', { action: 'scroll' }).action, 'scroll')
 })
+
+test('archive and move tool arguments validate arrays, levels and charset', async () => {
+  const { stringListArg, passwordErrorToJson } = await import('../src/services/agent/toolRuntime.js')
+  assert.deepEqual(stringListArg([' a.txt ', '', 'sub']), ['a.txt', 'sub'])
+  assert.deepEqual(stringListArg('["a.pdf","b.md"]'), ['a.pdf', 'b.md'])
+  assert.deepEqual(stringListArg('single.zip'), ['single.zip'])
+  assert.deepEqual(stringListArg(undefined), [])
+
+  const zipArgs = prepareToolArguments('zip_files', {
+    sources: ['a.md', 'code'],
+    destZip: 'out.zip',
+    level: 99,
+    password: 'secret',
+  })
+  assert.equal(zipArgs.destZip, 'out.zip')
+  assert.equal(zipArgs.level, '9')
+  assert.equal(zipArgs.password, 'secret')
+
+  assert.throws(() => prepareToolArguments('zip_files', { destZip: 'out.zip' }), /sources/)
+  assert.throws(
+    () => prepareToolArguments('unzip_file', { srcArchive: 'a.zip', charset: 'latin1' }),
+    /charset/
+  )
+  assert.equal(prepareToolArguments('list_archive', { path: 'a.zip' }).maxEntries, '2000')
+  assert.deepEqual(prepareToolArguments('phone_zip_path', { sources: ['a'], to: 'b.zip' }), {
+    sources: '["a"]',
+    to: 'b.zip',
+  })
+  assert.equal(prepareToolArguments('phone_zip_path', { to: 'b.zip' }).sources, undefined)
+
+  const needPass = passwordErrorToJson(Object.assign(new Error('需要密码'), { code: 'NEED_PASSWORD' }))
+  assert.ok(needPass && JSON.parse(needPass).code === 'NEED_PASSWORD')
+  assert.equal(passwordErrorToJson(new Error('普通错误')), null)
+})

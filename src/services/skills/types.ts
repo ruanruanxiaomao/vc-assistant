@@ -9,7 +9,7 @@ export type SkillEntry = {
   sourceUrl?: string
   installedAt: number
   enabled: boolean
-  /** 内置常驻技能：启用后完整指令直接进入上下文，无需在对话里勾选引用（考研引擎仍按需读取） */
+  /** 预留：启用后完整指令直接进入上下文；当前内置技能均按需 read_skill 加载。 */
   autoload?: boolean
   fileCount: number
 }

@@ -19,14 +19,57 @@ export const knowledgeTools: AgentToolDefinition[] = [
   ),
   defineTool(
     'send_file_to_ky',
-    'Deliver a workspace document to the KY learning app inbox. Markdown/text files are pushed as text (KY imports them as study notes); PDF/EPUB/HTML files are pushed as a download link item (KY pulls the file via the loopback link and opens it in its reader). Use when the user wants an AI-generated document in KY. Provide the workspace-relative path created by generate_document, generate_pdf or write_file.',
+    'Deliver a workspace file to the KY learning app over MCP with real-time push and import receipts. .json files are pre-checked and routed to the matching KY module (reader/math/wrongbook/essay/vocab/schedule, or the Markdown viewer for generic JSON); Markdown/text go to the KY viewer; PDF/EPUB/HTML go as a download link. Use when the user wants an AI-generated file opened in KY. Provide the workspace-relative path.',
     {
       path: {
         type: 'string',
-        description: 'Workspace-relative .md/.markdown/.txt/.pdf/.epub/.html/.htm path',
+        description: 'Workspace-relative .json/.md/.markdown/.txt/.pdf/.epub/.html/.htm path',
       },
     },
     ['path']
+  ),
+  defineTool(
+    'publish_ky_reader',
+    'Build a validated bilingual intensive-reading article for KY reader, archive it as JSON under ky-exports/reader/, and push it directly into KY via MCP (KY opens the new article immediately). Each paragraph is an array of sentences with non-empty en and optional cn/vocab/syntax.',
+    {
+      headline: { type: 'string', description: 'Article headline / title' },
+      deck: { type: 'string', description: 'Optional subtitle or abstract' },
+      category: { type: 'string', description: 'exam | intensive | extensive (default intensive)' },
+      source: { type: 'string', description: 'Optional source credit, e.g. The Economist' },
+      paragraphs: {
+        type: 'array',
+        description: 'Paragraphs; each paragraph is a non-empty array of sentences',
+        items: {
+          type: 'array',
+          items: {
+            type: 'object',
+            properties: {
+              en: { type: 'string', description: 'English sentence (required, non-empty)' },
+              cn: { type: 'string', description: 'Chinese translation' },
+              vocab: { type: 'array', items: { type: 'object' }, description: 'Optional vocab items {w, cn, pos, ipa, gk}' },
+              syntax: { type: 'array', items: { type: 'string' }, description: 'Optional syntax notes' },
+            },
+            required: ['en'],
+          },
+        },
+      },
+      autoPush: { type: 'boolean', description: 'Push to KY immediately after saving (default true)' },
+    },
+    ['headline', 'paragraphs']
+  ),
+  defineTool(
+    'publish_ky_json',
+    'Validate a structured JSON payload for KY (or generic JSON for the KY Markdown viewer), archive it under ky-exports/, and push it to KY via MCP with targetModule routing. Use targetModule=auto to auto-detect from JSON shape.',
+    {
+      title: { type: 'string', description: 'Display title or file name (without path)' },
+      json: { type: 'object', description: 'JSON object payload to publish (arrays are also accepted)' },
+      targetModule: {
+        type: 'string',
+        description: 'auto | reader | math | wrongbook | essay | vocab | schedule | md',
+      },
+      autoPush: { type: 'boolean', description: 'Push to KY immediately after saving (default true)' },
+    },
+    ['title', 'json']
   ),
   defineTool(
     'save_reading',

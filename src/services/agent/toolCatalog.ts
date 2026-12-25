@@ -71,6 +71,8 @@ export const getAgentTools = (
     phone_copy_path: phoneFilesToolAccess,
     phone_zip_path: phoneFilesToolAccess,
     phone_unzip_path: phoneFilesToolAccess,
+    phone_list_archive: phoneFilesToolAccess,
+    transfer_file: phoneFilesToolAccess,
     phone_delete_path: phoneFilesToolAccess,
     phone_mkdir: phoneFilesToolAccess,
     phone_undo_last: phoneFilesToolAccess,

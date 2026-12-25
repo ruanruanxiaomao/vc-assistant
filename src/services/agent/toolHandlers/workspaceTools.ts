@@ -17,6 +17,8 @@ import {
   isPhoneFilesPath,
   canReadWorkspacePath,
   rejectMountPath,
+  stringListArg,
+  passwordErrorToJson,
   requireBoundMount,
   parseDocumentSlides,
   parseDocumentSheets,
@@ -24,6 +26,13 @@ import {
   recordCreatedFile,
   writeWorkspaceFileWithChange,
 } from '../toolRuntime.js'
+
+const isWritableWorkspacePath = async (path: string) =>
+  Boolean(path) &&
+  !isSystemFilesPath(path) &&
+  !isPhoneFilesPath(path) &&
+  parseMountPath(path) === null &&
+  (await isSkillWorkspacePathAllowed(path, useSettings.getState().skillsEnabled))
 
 export const runWorkspaceTools = async (
   execution: ToolExecution
@@ -148,6 +157,198 @@ export const runWorkspaceTools = async (
       await AgentTools.writeFileBase64({ path: to, base64: binary.base64 })
       recordCreatedFile(context, to, `从 ${from} 复制文件`)
       return JSON.stringify({ from, to, size: binary.size })
+    }
+    case 'move_file': {
+      requireAgentTools()
+      const from = normalizeWorkspacePath(args.from)
+      const to = normalizeWorkspacePath(args.to)
+      rejectMountPath(from, '移动文件')
+      rejectMountPath(to, '移动文件')
+      if (!from || !(await canReadWorkspacePath(from)) || !(await isWritableWorkspacePath(to))) {
+        throw new Error('无法移动：路径为空、属于私有授权/导入目录、只读挂载目录或已停用技能目录')
+      }
+      await approveWorkspaceChange(
+        from,
+        'update',
+        `将移动/重命名工作区文件：${from} → ${to}`,
+        '用户拒绝移动文件，工作区未修改'
+      )
+      return JSON.stringify(await AgentTools.moveFile({ from, to }))
+    }
+    case 'mkdir': {
+      requireAgentTools()
+      const path = normalizeWorkspacePath(args.path)
+      rejectMountPath(path, '新建目录')
+      if (!(await isWritableWorkspacePath(path))) {
+        throw new Error('无法新建目录：路径为空、属于私有授权/导入目录、只读挂载目录或已停用技能目录')
+      }
+      await approveWorkspaceChange(
+        path,
+        'create',
+        `将新建工作区目录：${path}`,
+        '用户拒绝新建目录，工作区未修改'
+      )
+      return JSON.stringify(await AgentTools.mkdir({ path }))
+    }
+    case 'list_archive': {
+      requireAgentTools()
+      const path = normalizeWorkspacePath(args.path)
+      rejectMountPath(path, '查看压缩包')
+      if (!path || !(await canReadWorkspacePath(path))) {
+        throw new Error('无法查看压缩包：路径为空、属于私有目录或所属技能已停用')
+      }
+      const maxEntries = args.maxEntries.trim() ? Number(args.maxEntries) : undefined
+      try {
+        return JSON.stringify(
+          await AgentTools.listArchive({
+            path,
+            password: args.password || undefined,
+            charset: args.charset || undefined,
+            maxEntries,
+          })
+        )
+      } catch (error) {
+        const mapped = passwordErrorToJson(error)
+        if (mapped) {
+          return mapped
+        }
+        throw error
+      }
+    }
+    case 'zip_files': {
+      requireAgentTools()
+      const rawSources = stringListArg(rawArgs.sources ?? args.sources)
+      const sources = rawSources.map((source) => normalizeWorkspacePath(source))
+      const destZip = normalizeWorkspacePath(args.destZip)
+      rejectMountPath(destZip, '打包压缩包')
+      if (!sources.length || sources.some((source) => !source)) {
+        throw new Error('sources 必须是非空的工作区相对路径列表')
+      }
+      if (sources.some((source) => isSystemFilesPath(source) || isPhoneFilesPath(source))) {
+        throw new Error('不能打包 system-files/ 或 phone-files/ 私有目录中的内容')
+      }
+      for (const source of sources) {
+        if (!(await canReadWorkspacePath(source))) {
+          throw new Error(`打包源不存在或当前不可读取：${source}`)
+        }
+      }
+      if (!destZip.toLowerCase().endsWith('.zip') || !(await isWritableWorkspacePath(destZip))) {
+        throw new Error('destZip 必须是可写位置下以 .zip 结尾的新路径')
+      }
+      const level = args.level.trim() ? Number(args.level) : undefined
+      const diff = `将打包 ${sources.length} 个源为 ZIP：${sources.join('、')} → ${destZip}${args.password ? '（AES-256 加密）' : ''}`
+      await approveWorkspaceChange(destZip, 'create', diff, '用户拒绝打包文件，未创建压缩包')
+      const result = await AgentTools.zipFiles({
+        sources,
+        destZip,
+        password: args.password || undefined,
+        level,
+      })
+      recordCreatedFile(context, destZip, diff)
+      return JSON.stringify(result)
+    }
+    case 'unzip_file': {
+      requireAgentTools()
+      const srcArchive = normalizeWorkspacePath(args.srcArchive)
+      rejectMountPath(srcArchive, '解压压缩包')
+      if (!srcArchive || !(await canReadWorkspacePath(srcArchive))) {
+        throw new Error('无法解压：压缩包不存在、属于私有目录或所属技能已停用')
+      }
+      const destDir = args.destDir.trim() ? normalizeWorkspacePath(args.destDir) : ''
+      if (destDir) {
+        rejectMountPath(destDir, '解压到目标目录')
+      }
+      if (destDir && !(await isWritableWorkspacePath(destDir))) {
+        throw new Error('destDir 不能指向私有目录、只读挂载目录或已停用技能目录')
+      }
+      const defaultTarget = srcArchive.replace(/\.(tar\.gz|tgz|tar\.xz|7z|tar|gz|zip)$/i, '')
+      const approvePath = destDir || defaultTarget
+      await approveWorkspaceChange(
+        approvePath,
+        'create',
+        `将解压压缩包 ${srcArchive} 到 ${approvePath}`,
+        '用户拒绝解压压缩包，未修改工作区'
+      )
+      const rawEntries = stringListArg(rawArgs.entries ?? args.entries)
+      const smartFolder = args.smartFolder === '' ? true : args.smartFolder === 'true'
+      try {
+        return JSON.stringify(
+          await AgentTools.unzipFile({
+            srcArchive,
+            destDir: destDir || undefined,
+            entries: rawEntries.length ? rawEntries : undefined,
+            password: args.password || undefined,
+            charset: args.charset || undefined,
+            smartFolder,
+          })
+        )
+      } catch (error) {
+        const mapped = passwordErrorToJson(error)
+        if (mapped) {
+          return mapped
+        }
+        throw error
+      }
+    }
+    case 'transfer_file': {
+      requireAgentTools()
+      const fromScope = args.fromScope === 'phone' ? 'phone' : 'workspace'
+      const toScope = args.toScope === 'phone' ? 'phone' : 'workspace'
+      const fromPath = args.fromPath.trim()
+      const toPath = args.toPath.trim()
+      const mode = args.mode === 'move' ? 'move' : 'copy'
+      if (!fromPath || !toPath) {
+        throw new Error('fromPath 和 toPath 不能为空')
+      }
+      if (fromScope === 'phone' || toScope === 'phone') {
+        const settings = useSettings.getState()
+        if (!settings.systemAccessEnabled || !settings.systemPhoneFilesEnabled) {
+          throw new Error('跨区传输需要先在设置中开启设备访问和手机文件夹权限')
+        }
+      }
+      if (fromScope === 'workspace') {
+        const from = normalizeWorkspacePath(fromPath)
+        rejectMountPath(from, '跨区读取')
+        if (!from || isSystemFilesPath(from) || isPhoneFilesPath(from) || !(await canReadWorkspacePath(from))) {
+          throw new Error(`无法读取工作区源路径：${fromPath}`)
+        }
+        if (mode === 'move' && !(await isWritableWorkspacePath(from))) {
+          throw new Error('移动模式下源目录不可写：' + fromPath)
+        }
+      }
+      if (toScope === 'workspace') {
+        const to = normalizeWorkspacePath(toPath)
+        rejectMountPath(to, '跨区写入')
+        if (!(await isWritableWorkspacePath(to))) {
+          throw new Error('目标路径不可写（不能是私有目录、只读挂载或已停用技能目录）：' + toPath)
+        }
+      }
+      const diff = `将${mode === 'move' ? '移动' : '复制'}文件/目录：${fromScope}:${fromPath} → ${toScope}:${toPath}`
+      await approveWorkspaceChange(
+        toScope === 'workspace' ? normalizeWorkspacePath(toPath) : fromPath,
+        'create',
+        diff,
+        '用户拒绝跨区传输，文件未变更'
+      )
+      try {
+        const result = await AgentTools.transferFile({
+          fromScope,
+          fromPath: fromScope === 'workspace' ? normalizeWorkspacePath(fromPath) : fromPath,
+          toScope,
+          toPath: toScope === 'workspace' ? normalizeWorkspacePath(toPath) : toPath,
+          mode,
+        })
+        if (toScope === 'workspace' && result.moved) {
+          recordCreatedFile(context, result.to, diff)
+        }
+        return JSON.stringify(result)
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error)
+        if (message.includes('ALL_FILES_ACCESS_NOT_GRANTED')) {
+          throw new Error('尚未授予所有文件访问权限，请在系统设置中允许后重试')
+        }
+        throw error
+      }
     }
     case 'delete_file': {
       requireAgentTools()

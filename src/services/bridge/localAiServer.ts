@@ -1,5 +1,21 @@
 import { Capacitor, registerPlugin } from '@capacitor/core'
 import { useSettings } from '../settings.js'
+import {
+  detectKyJsonModule,
+  emitKyFileDelivered,
+  KY_DELIVERABLE_EXT_RE,
+  type KyDeliveryMeta,
+  type KyDeliveryReceipt,
+  type KyTargetModule,
+} from './kyDeliveryProtocol.js'
+
+export {
+  detectKyJsonModule,
+  KY_DELIVERABLE_EXT_RE,
+  type KyDeliveryMeta,
+  type KyDeliveryReceipt,
+  type KyTargetModule,
+} from './kyDeliveryProtocol.js'
 
 type LocalAiStatus = {
   running: boolean
@@ -8,29 +24,48 @@ type LocalAiStatus = {
   port: number
 }
 
+type KyInboxPushOptions = {
+  type: string
+  title: string
+  content: string
+  conversationId?: string
+  sessionTitle?: string
+  targetModule?: KyTargetModule
+  openImmediately?: boolean
+}
+
+type KyInboxPushResult = {
+  ok: boolean
+  count: number
+  id?: string
+}
+
 type LocalAiServerPlugin = {
   configure(options: { baseUrl: string; apiKey: string; model: string }): Promise<LocalAiStatus>
   start(options?: { port?: number }): Promise<LocalAiStatus>
   stop(): Promise<void>
   status(): Promise<LocalAiStatus>
-  inbox(options: {
-    type: string
-    title: string
-    content: string
-    conversationId?: string
-    sessionTitle?: string
-  }): Promise<{
-    ok: boolean
-    count: number
-  }>
+  inbox(options: KyInboxPushOptions): Promise<KyInboxPushResult>
   /** 取走 MCP 通道（/mcp 的 ky_import_bundle）排队的导入包 JSON 原文并清空队列。 */
   consumeMcpImports(): Promise<{ payloads: string[] }>
   /** 把工作区文件以限时下载链接（24 小时，ACK 后提前失效）投递到 KY 收件箱。 */
   pushFileToKyInbox(options: {
     path: string
-  }): Promise<{ ok: boolean; count: number; name: string; url: string }>
+    targetModule?: KyTargetModule
+    openImmediately?: boolean
+    conversationId?: string
+    sessionTitle?: string
+  }): Promise<{ ok: boolean; count: number; name: string; url: string; id?: string }>
   /** 注册只读 HTML 预览文件并返回带随机令牌的本地预览 URL。 */
   registerPreview(options: { path: string }): Promise<{ url: string }>
+  /** 拉起或切前台 KY 学习台并触发立即同步；未安装时 reject。 */
+  openKyApp(options?: { route?: string }): Promise<{ ok: boolean }>
+  /** 是否有活跃的 KY `GET /mcp` SSE 长连（用于区分分屏在线与后台未运行）。 */
+  kyClientOnline(): Promise<{ online: boolean }>
+  addListener(
+    eventName: 'kyDeliveryReceipt',
+    listener: (event: KyDeliveryReceipt) => void
+  ): Promise<{ remove: () => Promise<void> }>
   /** 原生 HTTP POST（供 MCP 客户端绕过 WebView 混合内容限制）；回环与 https 可达。 */
   httpPost(options: {
     url: string
@@ -41,7 +76,7 @@ type LocalAiServerPlugin = {
 
 const LocalAiServer = registerPlugin<LocalAiServerPlugin>('LocalAiServer')
 
-/** 仅用工作区读文件能力（投递 Markdown 内容到 KY 时需要原文）。 */
+/** 仅用工作区读文件能力（投递 Markdown / JSON 到 KY 时需要原文）。 */
 const AgentTools = registerPlugin<{
   readFile(options: { path: string; maxBytes?: number }): Promise<{
     content: string
@@ -85,69 +120,201 @@ export const startLocalAiServer = async (): Promise<void> => {
   }
 }
 
+const requireConnector = (): void => {
+  if (!Capacitor.isPluginAvailable('LocalAiServer')) {
+    throw new Error('连接器不可用')
+  }
+}
+
+const envelopeFields = (meta?: KyDeliveryMeta): Partial<KyInboxPushOptions> => ({
+  ...(meta?.targetModule ? { targetModule: meta.targetModule } : {}),
+  openImmediately: meta?.openImmediately ?? true,
+  ...(meta?.conversationId ? { conversationId: meta.conversationId } : {}),
+  ...(meta?.sessionTitle ? { sessionTitle: meta.sessionTitle } : {}),
+})
+
+const pushInbox = async (options: KyInboxPushOptions): Promise<KyInboxPushResult> => {
+  requireConnector()
+  return LocalAiServer.inbox(options)
+}
+
 /**
- * 把一条生成结果投递到 KY 收件箱；KY 侧「AI 导入」再选择存成文章 / 作文 / 题库 / 笔记。
- * 需要连接器已在运行（见 startLocalAiServer）。
+ * 把一条生成结果投递到 KY 收件箱；KY 收到后会自动导入并按模块跳转。
  */
 export const sendToKyInbox = async (
   title: string,
   content: string,
-  meta?: { conversationId?: string; sessionTitle?: string }
+  meta?: KyDeliveryMeta & { type?: string }
 ): Promise<number> => {
-  if (!Capacitor.isPluginAvailable('LocalAiServer')) {
-    throw new Error('连接器不可用')
-  }
-  const result = await LocalAiServer.inbox({
-    type: 'note',
+  const result = await pushInbox({
+    type: meta?.type ?? 'note',
     title,
     content,
-    ...(meta?.conversationId ? { conversationId: meta.conversationId } : {}),
-    ...(meta?.sessionTitle ? { sessionTitle: meta.sessionTitle } : {}),
+    ...envelopeFields(meta),
   })
   return result.count
 }
 
-/** 投递结构化 JSON（如 ky-next/import/v1 错题包）到 KY 收件箱，KY 按 spec/module 落入对应模块。 */
-export const sendJsonToKyInbox = async (title: string, payload: unknown): Promise<number> => {
-  if (!Capacitor.isPluginAvailable('LocalAiServer')) {
-    throw new Error('连接器不可用')
-  }
+/** 投递结构化 JSON 到 KY 收件箱；targetModule 未指定时按内容预识别并传给 KY 优先采用。 */
+export const sendJsonToKyInbox = async (
+  title: string,
+  payload: unknown,
+  meta?: KyDeliveryMeta
+): Promise<number> => {
   const content = JSON.stringify(payload)
   if (!content) {
     throw new Error('JSON 内容为空')
   }
-  const result = await LocalAiServer.inbox({ type: 'json', title, content })
+  const detected = detectKyJsonModule(payload)
+  const targetModule: KyTargetModule =
+    meta?.targetModule && meta.targetModule !== 'auto'
+      ? meta.targetModule
+      : detected !== 'bundle' && detected !== 'generic-json'
+        ? detected
+        : 'auto'
+  const result = await pushInbox({
+    type: 'json',
+    title,
+    content,
+    ...envelopeFields({ ...meta, targetModule }),
+  })
   return result.count
 }
 
 /** 把工作区文件投递到 KY 收件箱（条目带回环下载链接，24 小时内有效，ACK 后提前失效）。 */
 export const pushFileToKyInbox = async (
-  path: string
-): Promise<{ count: number; name: string; url: string }> => {
-  if (!Capacitor.isPluginAvailable('LocalAiServer')) {
-    throw new Error('连接器不可用')
-  }
-  return LocalAiServer.pushFileToKyInbox({ path })
+  path: string,
+  meta?: KyDeliveryMeta
+): Promise<{ count: number; name: string; url: string; id?: string }> => {
+  requireConnector()
+  const { targetModule, openImmediately, conversationId, sessionTitle } = envelopeFields(meta)
+  return LocalAiServer.pushFileToKyInbox({
+    path,
+    ...(targetModule ? { targetModule } : {}),
+    ...(openImmediately !== undefined ? { openImmediately } : {}),
+    ...(conversationId ? { conversationId } : {}),
+    ...(sessionTitle ? { sessionTitle } : {}),
+  })
+}
+
+const recordPathDelivery = (
+  path: string,
+  title: string,
+  targetModule: string | undefined,
+  inboxId: string | undefined
+): void => {
+  emitKyFileDelivered({
+    path,
+    title,
+    ...(targetModule ? { targetModule } : {}),
+    ...(inboxId ? { inboxId } : {}),
+  })
 }
 
 /**
- * 工作区文件投递到 KY 的唯一入口（工具与两处界面按钮共用）：
- * Markdown/文本走收件箱文本导入，PDF/EPUB/HTML 走文件链接由 KY 拉取打开。
+ * 工作区文件投递到 KY 的唯一入口（工具与界面按钮共用）：
+ * .json 先 JSON.parse 预检与模块识别再走 JSON 信封；Markdown/文本走文本导入；
+ * PDF/EPUB/HTML 走文件链接由 KY 拉取打开。全链路透传会话元数据供 KY 回跳原会话。
  */
 export const deliverWorkspaceFileToKy = async (
-  path: string
-): Promise<{ via: 'ky-inbox' | 'ky-file-link'; name: string; count: number }> => {
+  path: string,
+  meta?: KyDeliveryMeta
+): Promise<{
+  via: 'ky-inbox' | 'ky-file-link'
+  name: string
+  count: number
+  inboxId?: string
+  targetModule?: string
+}> => {
+  if (!KY_DELIVERABLE_EXT_RE.test(path)) {
+    throw new Error('仅支持投递 .json / .md / .markdown / .txt / .pdf / .epub / .html 文件到 KY')
+  }
   const name = path.split('/').pop() ?? path
-  if (/\.(md|markdown|txt)$/i.test(path)) {
+  if (/\.(json|md|markdown|txt)$/i.test(path)) {
     const file = await AgentTools.readFile({ path, maxBytes: 10 * 1024 * 1024 })
     if (file.truncated) {
       throw new Error('文件超过 10MB 读取上限，未投递到 KY')
     }
-    const count = await sendToKyInbox(name, file.content)
-    return { via: 'ky-inbox', name, count }
+    if (/\.json$/i.test(path)) {
+      let parsed: unknown
+      try {
+        parsed = JSON.parse(file.content) as unknown
+      } catch (error) {
+        throw new Error(
+          `JSON 格式预检失败（${name}）：${error instanceof Error ? error.message : '不是合法 JSON'}`
+        )
+      }
+      const targetModule: KyTargetModule =
+        meta?.targetModule && meta.targetModule !== 'auto'
+          ? meta.targetModule
+          : (() => {
+              const detected = detectKyJsonModule(parsed)
+              return detected === 'bundle' || detected === 'generic-json' ? 'auto' : detected
+            })()
+      const result = await pushInbox({
+        type: 'json',
+        title: name,
+        content: JSON.stringify(parsed),
+        ...envelopeFields({ ...meta, targetModule }),
+      })
+      recordPathDelivery(path, name, targetModule, result.id)
+      return {
+        via: 'ky-inbox',
+        name,
+        count: result.count,
+        ...(result.id ? { inboxId: result.id } : {}),
+        targetModule,
+      }
+    }
+    const result = await pushInbox({
+      type: 'note',
+      title: name,
+      content: file.content,
+      ...envelopeFields(meta),
+    })
+    recordPathDelivery(path, name, meta?.targetModule, result.id)
+    return {
+      via: 'ky-inbox',
+      name,
+      count: result.count,
+      ...(result.id ? { inboxId: result.id } : {}),
+      ...(meta?.targetModule ? { targetModule: meta.targetModule } : {}),
+    }
   }
-  const result = await pushFileToKyInbox(path)
-  return { via: 'ky-file-link', name: result.name, count: result.count }
+  const result = await pushFileToKyInbox(path, meta)
+  recordPathDelivery(path, result.name || name, meta?.targetModule, result.id)
+  return {
+    via: 'ky-file-link',
+    name: result.name,
+    count: result.count,
+    ...(result.id ? { inboxId: result.id } : {}),
+    ...(meta?.targetModule ? { targetModule: meta.targetModule } : {}),
+  }
+}
+
+export const openKyApp = async (options?: { route?: string }): Promise<void> => {
+  requireConnector()
+  await LocalAiServer.openKyApp(options)
+}
+
+export const kyClientOnline = async (): Promise<boolean> => {
+  if (!Capacitor.isPluginAvailable('LocalAiServer')) {
+    return false
+  }
+  const result = await LocalAiServer.kyClientOnline()
+  return result.online === true
+}
+
+export const onKyDeliveryReceipt = async (
+  listener: (receipt: KyDeliveryReceipt) => void
+): Promise<() => void> => {
+  if (!Capacitor.isPluginAvailable('LocalAiServer')) {
+    return () => {}
+  }
+  const handle = await LocalAiServer.addListener('kyDeliveryReceipt', listener)
+  return () => {
+    void handle.remove()
+  }
 }
 
 /** 注册工作区 HTML 预览文件；路径权限由调用方先校验，原生只返回随机令牌 URL。 */
@@ -159,7 +326,7 @@ export const registerWorkspacePreview = async (path: string): Promise<string> =>
   return result.url
 }
 
-/** 原生 HTTP POST；插件不可用（网页端）时返回 null，由调用方走 fetch。 */
+/** 原生 HTTP POST；插件不可用时返回 null，由调用方走 fetch。 */
 export const connectorHttpPost = async (
   url: string,
   headers: Record<string, string>,

@@ -1,5 +1,16 @@
 import { openWorkspaceFile } from '../../services/agent/tools.js'
-import { deliverWorkspaceFileToKy } from '../../services/bridge/localAiServer.js'
+import {
+  deliverWorkspaceFileToKy,
+  kyClientOnline,
+  openKyApp,
+} from '../../services/bridge/localAiServer.js'
+import {
+  detectKyJsonModule,
+  KY_DELIVERABLE_EXT_RE,
+  kyHashForModule,
+  kyJsonModuleLabel,
+  normalizeKyRoute,
+} from '../../services/bridge/kyDeliveryProtocol.js'
 import { Button } from '../base/Button.js'
 import { Modal } from '../base/Modal.js'
 import { showToast } from '../base/toastState.js'
@@ -7,9 +18,20 @@ import { Markdown } from '../markdown/Markdown.js'
 import { closeWorkspacePreview, useWorkspacePreview } from './workspacePreviewState.js'
 import styles from './WorkspacePreviewDialog.module.css'
 
-const kyViewable = (path: string) => /\.(md|markdown|txt|pdf|epub|html?|htm)$/i.test(path)
+const kyViewable = (path: string) => KY_DELIVERABLE_EXT_RE.test(path)
 
-/** 工作区文件预览弹窗：Markdown/文本/图片可内嵌预览，并可直接在工作区或 KY 打开。 */
+const detectPreviewJsonLabel = (path: string, content?: string): string => {
+  if (!/\.json$/i.test(path) || !content) {
+    return ''
+  }
+  try {
+    return kyJsonModuleLabel(detectKyJsonModule(JSON.parse(content) as unknown))
+  } catch {
+    return 'JSON（格式有误）'
+  }
+}
+
+/** 工作区文件预览弹窗：Markdown/文本/JSON 可内嵌预览，并可直接在工作区或 KY 打开。 */
 export const WorkspacePreviewDialog = () => {
   const preview = useWorkspacePreview((state) => state.preview)
 
@@ -25,16 +47,25 @@ export const WorkspacePreviewDialog = () => {
   }
   const openInKy = async () => {
     try {
-      const result = await deliverWorkspaceFileToKy(preview.path)
+      const result = await deliverWorkspaceFileToKy(preview.path, { openImmediately: true })
+      if (!(await kyClientOnline())) {
+        try {
+          await openKyApp({ route: normalizeKyRoute(kyHashForModule(result.targetModule || 'md')) })
+        } catch (launchError) {
+          showToast(`已投递到收件箱，但拉起 KY 失败：${String(launchError)}`)
+          return
+        }
+      }
       showToast(
         result.via === 'ky-inbox'
-          ? '已投递到 KY 收件箱，KY 将导入为学习笔记'
-          : '已投递文件链接到 KY 收件箱，KY 拉取后打开'
+          ? '已投递到 KY，正在自动导入并打开'
+          : '已投递文件链接到 KY，正在拉取打开'
       )
     } catch (error) {
       showToast(error instanceof Error ? error.message : String(error))
     }
   }
+  const jsonLabel = detectPreviewJsonLabel(preview.path, preview.content)
 
   return (
     <Modal
@@ -57,6 +88,9 @@ export const WorkspacePreviewDialog = () => {
         )
       }
     >
+      {jsonLabel ? (
+        <div style={{ marginBottom: 8, fontSize: 12 }}>识别模块：{jsonLabel}</div>
+      ) : null}
       {preview.loading ? (
         <div className={styles.loading}>正在读取预览…</div>
       ) : preview.kind === 'image' && preview.image ? (

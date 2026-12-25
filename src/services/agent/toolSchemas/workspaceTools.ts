@@ -91,6 +91,110 @@ export const workspaceTools: AgentToolDefinition[] = [
     ['from', 'to']
   ),
   defineTool(
+    'move_file',
+    'Move or rename a file or directory inside the agent workspace. Never overwrites an existing target. Private system-files/, phone-files/ and read-only phone-folders/ are blocked.',
+    {
+      from: { type: 'string', description: 'Existing workspace-relative file or directory path' },
+      to: { type: 'string', description: 'New workspace-relative path (rename or move into another folder)' },
+    },
+    ['from', 'to']
+  ),
+  defineTool(
+    'mkdir',
+    'Create a directory (including parent directories) inside the agent workspace. Private system-files/, phone-files/ and read-only phone-folders/ are blocked.',
+    {
+      path: { type: 'string', description: 'Workspace-relative directory path to create' },
+    },
+    ['path']
+  ),
+  defineTool(
+    'list_archive',
+    'Preview the contents of a ZIP, 7z, TAR, TAR.GZ/TGZ, TAR.XZ or GZ archive in the agent workspace before extracting it. Returns each entry path, uncompressed/compressed size, directory flag and encryption flag without writing any files. Supports auto/UTF-8/GB18030 filename decoding (ZIP) and password metadata.',
+    {
+      path: { type: 'string', description: 'Workspace-relative archive path (.zip, .7z, .tar, .tar.gz, .tgz, .tar.xz, .gz)' },
+      password: { type: 'string', description: 'Optional password if needed to read protected headers' },
+      charset: {
+        type: 'string',
+        enum: ['auto', 'utf-8', 'gb18030'],
+        description: 'Filename charset: auto detects UTF-8 flag then strict UTF-8 then GB18030',
+      },
+      maxEntries: {
+        type: 'integer',
+        minimum: 1,
+        maximum: 20000,
+        description: 'Maximum entries to return (default 2000); truncated is true if more exist',
+      },
+    },
+    ['path']
+  ),
+  defineTool(
+    'zip_files',
+    'Pack multiple files and/or directories inside the agent workspace into a new ZIP archive, optionally protected with AES-256. Never overwrites an existing file.',
+    {
+      sources: {
+        type: 'array',
+        items: { type: 'string' },
+        description: 'Workspace-relative file or directory paths to include',
+      },
+      destZip: {
+        type: 'string',
+        description: 'New workspace-relative .zip path to create',
+      },
+      password: {
+        type: 'string',
+        description: 'Optional password to encrypt all files with AES-256',
+      },
+      level: {
+        type: 'integer',
+        minimum: 0,
+        maximum: 9,
+        description: 'Compression level 0 (store) to 9 (maximum), default 6',
+      },
+    },
+    ['sources', 'destZip']
+  ),
+  defineTool(
+    'unzip_file',
+    'Extract a ZIP, 7z, TAR, TAR.GZ/TGZ, TAR.XZ or GZ archive in the agent workspace, either whole archive or only specified entries (atomic staging prevents partial output on failure). smartFolder (default true) avoids double-nested folders for full extraction. Returns structured NEED_PASSWORD or WRONG_PASSWORD JSON when a password is needed or wrong. Private system-files/, phone-files/ and read-only phone-folders/ are blocked.',
+    {
+      srcArchive: { type: 'string', description: 'Workspace-relative path of the source archive (.zip/.7z/.tar.gz/.tgz/.tar.xz/.tar/.gz)' },
+      destDir: {
+        type: 'string',
+        description:
+          'Workspace-relative target directory. Defaults to a sibling folder named after the archive; must be empty or not exist',
+      },
+      entries: {
+        type: 'array',
+        items: { type: 'string' },
+        description: 'Optional exact entry paths (from list_archive) to extract selectively',
+      },
+      password: { type: 'string', description: 'Password for AES-256 or ZipCrypto archives' },
+      charset: {
+        type: 'string',
+        enum: ['auto', 'utf-8', 'gb18030'],
+        description: 'Entry filename charset override; default auto',
+      },
+      smartFolder: {
+        type: 'boolean',
+        description:
+          'For full extraction: unwrap single top-level folder or wrap loose top-level files into one folder (default true)',
+      },
+    },
+    ['srcArchive']
+  ),
+  defineTool(
+    'transfer_file',
+    'Copy or move a file/directory between the agent workspace (workspace) and shared phone storage (phone, requires all-files access). Streams natively without base64 limits and never overwrites an existing target. Useful to import a downloaded archive from Download into the workspace or export a built ZIP back to Download.',
+    {
+      fromScope: { type: 'string', enum: ['workspace', 'phone'], description: 'Source scope' },
+      fromPath: { type: 'string', description: 'Workspace-relative path or phone storage path (relative to storage root or /storage/emulated/0/...)' },
+      toScope: { type: 'string', enum: ['workspace', 'phone'], description: 'Destination scope' },
+      toPath: { type: 'string', description: 'New destination path; must not already exist' },
+      mode: { type: 'string', enum: ['copy', 'move'], description: 'copy keeps the source, move deletes the source after successful transfer' },
+    },
+    ['fromScope', 'fromPath', 'toScope', 'toPath', 'mode']
+  ),
+  defineTool(
     'generate_pdf',
     'Generate a real PDF inside the app-private workspace when the user explicitly asks for a PDF. Supports Chinese, automatic line wrapping and pagination. Never overwrites an existing file. Maximum content 1 MB and 100 pages.',
     {

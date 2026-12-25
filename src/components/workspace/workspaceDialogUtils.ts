@@ -3,10 +3,13 @@ import type { ScheduledTask, TaskRepeat } from '../../services/tasks.js'
 import type { SkillEntry, SkillImportResult } from '../../services/skills/types.js'
 
 export type DeletionTarget =
-  | { kind: 'file'; path: string; name: string; type: FileEntry['type'] }
+  | { kind: 'file'; path: string; name: string; type: FileEntry['type']; scope?: 'workspace' | 'phone' }
   | { kind: 'workspace' }
 
 export const deletionTitle = (target: DeletionTarget) => {
+  if (target.kind === 'file' && target.scope === 'phone') {
+    return '删除手机文件'
+  }
   if (target.kind === 'workspace') {
     return '清空知识库'
   }
@@ -26,6 +29,9 @@ export const deletionTitle = (target: DeletionTarget) => {
 }
 
 export const deletionDescription = (target: DeletionTarget) => {
+  if (target.kind === 'file' && target.scope === 'phone') {
+    return `确定删除手机存储中的“${target.name}”吗？文件会移入应用回收站，可在手机文件管理中撤销或恢复。`
+  }
   if (target.kind === 'workspace') {
     return '确定清空知识库吗？所有资料与文件、工作分组、授权文件副本和手机导入副本都会被清空，且无法恢复。定时任务不会被删除。'
   }

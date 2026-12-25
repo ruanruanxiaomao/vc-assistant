@@ -50,6 +50,30 @@ public class LocalAiServerPlugin extends Plugin {
         return new String(output.toByteArray(), StandardCharsets.UTF_8);
     }
 
+    @Override
+    public void load() {
+        super.load();
+        LocalAiServer.setKyDeliveryReceiptListener(event -> {
+            try {
+                JSObject payload = new JSObject();
+                java.util.Iterator<String> keys = event.keys();
+                while (keys.hasNext()) {
+                    String key = keys.next();
+                    payload.put(key, event.opt(key));
+                }
+                notifyListeners("kyDeliveryReceipt", payload);
+            } catch (Exception error) {
+                android.util.Log.w("LocalAiServerPlugin", "投递回执转发失败", error);
+            }
+        });
+    }
+
+    @Override
+    protected void handleOnDestroy() {
+        LocalAiServer.setKyDeliveryReceiptListener(null);
+        super.handleOnDestroy();
+    }
+
     private JSObject status() {
         LocalAiServer.attachContext(getContext());
         JSObject result = new JSObject();
@@ -178,12 +202,14 @@ public class LocalAiServerPlugin extends Plugin {
                     .put("size", file.length())
                     .put("fileToken", token)
                     .put("src", "vc-assistant");
+            putEnvelopeExtras(call, item);
             int count = LocalAiServer.addInboxItem(item);
             JSObject result = new JSObject();
             result.put("ok", true);
             result.put("count", count);
             result.put("name", name);
             result.put("url", url);
+            result.put("id", item.optString("id", ""));
             call.resolve(result);
         } catch (Exception error) {
             call.reject("投递文件失败: " + error.getMessage());
@@ -237,21 +263,68 @@ public class LocalAiServerPlugin extends Plugin {
             item.put("title", call.getString("title", ""));
             item.put("content", call.getString("content", ""));
             item.put("src", "vc-assistant");
-            String conversationId = call.getString("conversationId", "");
-            String sessionTitle = call.getString("sessionTitle", "");
-            if (conversationId != null && !conversationId.isEmpty()) {
-                item.put("conversationId", conversationId);
-            }
-            if (sessionTitle != null && !sessionTitle.isEmpty()) {
-                item.put("sessionTitle", sessionTitle);
-            }
+            putEnvelopeExtras(call, item);
             int count = LocalAiServer.addInboxItem(item);
             JSObject result = new JSObject();
             result.put("ok", true);
             result.put("count", count);
+            result.put("id", item.optString("id", ""));
             call.resolve(result);
         } catch (Exception error) {
             call.reject("投递失败: " + error.getMessage());
+        }
+    }
+
+    private static void putEnvelopeExtras(PluginCall call, org.json.JSONObject item) throws Exception {
+        String conversationId = call.getString("conversationId", "");
+        String sessionTitle = call.getString("sessionTitle", "");
+        String targetModule = call.getString("targetModule", "");
+        if (conversationId != null && !conversationId.isEmpty()) {
+            item.put("conversationId", conversationId);
+        }
+        if (sessionTitle != null && !sessionTitle.isEmpty()) {
+            item.put("sessionTitle", sessionTitle);
+        }
+        if (targetModule != null && !targetModule.isEmpty()) {
+            item.put("targetModule", targetModule);
+        }
+        item.put("openImmediately", Boolean.TRUE.equals(call.getBoolean("openImmediately", true)));
+    }
+
+    @PluginMethod
+    public void kyClientOnline(PluginCall call) {
+        JSObject result = new JSObject();
+        result.put("online", LocalAiServer.kyClientOnline());
+        call.resolve(result);
+    }
+
+    /** 拉起或切前台 KY 学习台（com.kaoyan.vocab），并附带立即同步与目标路由 Extra。 */
+    @PluginMethod
+    public void openKyApp(PluginCall call) {
+        String route = call.getString("route", "#/library");
+        android.content.Intent launch = getContext().getPackageManager()
+                .getLaunchIntentForPackage("com.kaoyan.vocab");
+        if (launch == null) {
+            call.reject("平板未安装 KY 学习台（com.kaoyan.vocab）");
+            return;
+        }
+        try {
+            launch.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK
+                    | android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP);
+            launch.putExtra("ky_sync_now", true);
+            launch.putExtra("ky_target_route", route == null || route.isEmpty() ? "#/library" : route);
+            getActivity().runOnUiThread(() -> {
+                try {
+                    getContext().startActivity(launch);
+                    JSObject result = new JSObject();
+                    result.put("ok", true);
+                    call.resolve(result);
+                } catch (Exception error) {
+                    call.reject("拉起 KY 失败: " + error.getMessage());
+                }
+            });
+        } catch (Exception error) {
+            call.reject("拉起 KY 失败: " + error.getMessage());
         }
     }
 }

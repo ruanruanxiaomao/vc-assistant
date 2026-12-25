@@ -21,6 +21,12 @@ export type WorkspaceIconName =
   | 'home'
   | 'info'
   | 'loader'
+  | 'lock'
+  | 'archive'
+  | 'folder-plus'
+  | 'share'
+  | 'move'
+  | 'more'
   | 'pause'
   | 'play'
   | 'plus'
@@ -125,6 +131,44 @@ const iconPaths: Record<WorkspaceIconName, ReactNode> = {
     </>
   ),
   loader: <path d="M21 12a9 9 0 1 1-6.2-8.56" />,
+  lock: (
+    <>
+      <rect x="4" y="11" width="16" height="10" rx="2" />
+      <path d="M8 11V7a4 4 0 0 1 8 0v4" />
+    </>
+  ),
+  archive: (
+    <>
+      <rect x="3" y="4" width="18" height="5" rx="1" />
+      <path d="M5 9v10a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9M10 13h4" />
+    </>
+  ),
+  'folder-plus': (
+    <>
+      <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z" />
+      <path d="M12 11v5M9.5 13.5h5" />
+    </>
+  ),
+  share: (
+    <>
+      <circle cx="18" cy="5" r="3" />
+      <circle cx="6" cy="12" r="3" />
+      <circle cx="18" cy="19" r="3" />
+      <path d="m8.6 13.5 6.8 4M15.4 6.5l-6.8 4" />
+    </>
+  ),
+  move: (
+    <>
+      <path d="M5 12h14M12 5l7 7-7 7M5 5v14" />
+    </>
+  ),
+  more: (
+    <>
+      <circle cx="5" cy="12" r="1.2" />
+      <circle cx="12" cy="12" r="1.2" />
+      <circle cx="19" cy="12" r="1.2" />
+    </>
+  ),
   pause: (
     <>
       <path d="M9 5v14M15 5v14" />

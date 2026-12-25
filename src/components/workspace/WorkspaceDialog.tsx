@@ -4,11 +4,8 @@ import {
   deleteWorkspace,
   deleteWorkspaceFile,
   getWorkspacePath,
-  listWorkspaceFiles,
-  openWorkspaceFile,
   readWorkspaceFile,
   writeWorkspaceFile,
-  type FileEntry,
 } from '../../services/agent/tools.js'
 import {
   addTask,
@@ -41,7 +38,13 @@ import {
   setSkillEnabled,
 } from '../../services/skills/skills.js'
 import type { SkillEntry } from '../../services/skills/types.js'
-import { deliverWorkspaceFileToKy } from '../../services/bridge/localAiServer.js'
+import {
+  deliverWorkspaceFileToKy,
+  kyClientOnline,
+  openKyApp,
+} from '../../services/bridge/localAiServer.js'
+import { kyHashForModule } from '../../services/bridge/kyDeliveryProtocol.js'
+import { recordPhoneOp } from '../../services/systemAccess/phoneOpLog.js'
 import { setSkillsEnabled, useSettings } from '../../services/settings.js'
 import {
   getScheduledAutoRun,
@@ -59,13 +62,13 @@ import {
 import {
   clearImportedPhoneFiles,
   deleteImportedPhoneFile,
+  deletePhonePath,
 } from '../../services/systemAccess/phoneFiles.js'
 import { PageShell } from '../navigation/PageShell.js'
 import styles from './WorkspaceDialog.module.css'
 
 import { WorkspaceIcon } from './WorkspaceIcons.js'
 import {
-  canPreviewWorkspaceFile,
   errorText,
   schedulerErrorText,
   skillImportSummary,
@@ -92,12 +95,8 @@ export const WorkspaceDialog = ({
   const [tab, setTab] = useState<WorkspaceTab>(initialTab)
   const [knowledgeView, setKnowledgeView] = useState<'files' | 'search'>('files')
   const previousOpen = useRef(false)
-  const [path, setPath] = useState('')
-  const [entries, setEntries] = useState<FileEntry[]>([])
   const [workspacePath, setWorkspacePath] = useState('')
-  const [filesError, setFilesError] = useState('')
-  const [loadingFiles, setLoadingFiles] = useState(false)
-  const [preview, setPreview] = useState<{ path: string; content: string } | null>(null)
+  const [filesVersion, setFilesVersion] = useState(0)
   const [newFile, setNewFile] = useState({ path: '', content: '' })
   const [newFileModalOpen, setNewFileModalOpen] = useState(false)
   const [newFileFormOpen, setNewFileFormOpen] = useState(false)
@@ -157,19 +156,14 @@ export const WorkspaceDialog = ({
     }
   }
 
-  const refresh = async (nextPath = path) => {
-    setLoadingFiles(true)
-    setFilesError('')
+  const refresh = async () => {
     try {
-      const [fileList, root] = await Promise.all([listWorkspaceFiles(nextPath), getWorkspacePath()])
-      setEntries(fileList.entries)
+      const root = await getWorkspacePath()
       setWorkspacePath(root.path)
-      setPath(nextPath)
-      setPreview(null)
     } catch (error) {
-      setFilesError(errorText(error))
+      showToast(errorText(error))
     } finally {
-      setLoadingFiles(false)
+      setFilesVersion((value) => value + 1)
     }
   }
 
@@ -411,7 +405,7 @@ export const WorkspaceDialog = ({
       setSkillPreviewLoading(false)
       return
     }
-    void refresh('')
+    void refresh()
     void refreshStatus()
     void refreshAutoRun()
     const onVisible = () => {
@@ -443,60 +437,33 @@ export const WorkspaceDialog = ({
     return [...groups.entries()]
   }, [tasks])
 
-  const fileGroups = useMemo(() => {
-    const sorted = [...entries].sort((a, b) => {
-      if (a.type !== b.type) {
-        return a.type === 'directory' ? -1 : 1
-      }
-      return a.name.localeCompare(b.name, 'zh-CN')
-    })
-    if (path) {
-      return [[path.split('/').at(-1) || '当前目录', sorted]] as Array<[string, FileEntry[]]>
-    }
-    const directories = sorted.filter((entry) => entry.type === 'directory')
-    const looseFiles = sorted.filter((entry) => entry.type !== 'directory')
-    const groups = directories.map((entry) => [entry.name, [entry]] as [string, FileEntry[]])
-    if (looseFiles.length > 0) {
-      groups.push(['未分类文件', looseFiles])
-    }
-    return groups
-  }, [entries, path])
-
-  const openWithSystem = async (path: string) => {
-    try {
-      await openWorkspaceFile(path)
-    } catch (error) {
-      showToast(workspaceErrorText(error))
-    }
-  }
-
   const openInKy = async (path: string) => {
     try {
-      const result = await deliverWorkspaceFileToKy(path)
+      const result = await deliverWorkspaceFileToKy(path, { openImmediately: true })
+      const online = await kyClientOnline().catch(() => false)
+      if (!online) {
+        const route =
+          result.targetModule && result.targetModule !== 'auto'
+            ? kyHashForModule(result.targetModule)
+            : /\.(html?|htm|json)$/i.test(path)
+              ? '#/md'
+              : result.via === 'ky-file-link'
+                ? '#/doc'
+                : '#/md'
+        try {
+          await openKyApp({ route })
+        } catch (launchError) {
+          showToast(`已投递到 KY 收件箱，但拉起 KY 失败：${String(launchError)}`)
+          return
+        }
+      }
       showToast(
         result.via === 'ky-inbox'
-          ? '已投递到 KY 收件箱，KY 将导入为学习笔记'
-          : '已投递文件链接到 KY 收件箱，KY 拉取后打开'
+          ? '已投递到 KY，正在自动导入并打开'
+          : '已投递文件链接到 KY，正在拉取打开'
       )
     } catch (error) {
       showToast(workspaceErrorText(error))
-    }
-  }
-
-  const openFile = async (entry: FileEntry) => {
-    if (entry.type === 'directory') {
-      await refresh(entry.path)
-      return
-    }
-    if (!canPreviewWorkspaceFile(entry)) {
-      await openWithSystem(entry.path)
-      return
-    }
-    try {
-      const file = await readWorkspaceFile(entry.path)
-      setPreview({ path: file.path, content: file.content })
-    } catch (error) {
-      showToast(errorText(error))
     }
   }
 
@@ -510,14 +477,15 @@ export const WorkspaceDialog = ({
         await deleteWorkspace()
         // 整个工作区被清空后，同步清理授权记录，避免残留指向不存在文件的条目。
         await clearAuthorizedFiles()
-        setPath('')
-        setPreview(null)
         setNewFile({ path: '', content: '' })
-        await refresh('')
+        await refresh()
         showToast('知识库已清空')
       } else {
         const targetPath = deletionTarget.path
-        if (targetPath === 'system-files') {
+        if (deletionTarget.scope === 'phone') {
+          const deleted = await deletePhonePath(targetPath)
+          recordPhoneOp({ op: 'delete', path: targetPath, trashPath: deleted.trashPath })
+        } else if (targetPath === 'system-files') {
           await clearAuthorizedFiles()
         } else if (targetPath.startsWith('system-files/')) {
           await deleteAuthorizedFileByPath(targetPath)
@@ -527,9 +495,6 @@ export const WorkspaceDialog = ({
           await deleteImportedPhoneFile(targetPath)
         } else {
           await deleteWorkspaceFile(targetPath)
-        }
-        if (preview?.path === targetPath || preview?.path.startsWith(`${targetPath}/`)) {
-          setPreview(null)
         }
         await refresh()
         showToast(`已删除：${deletionTarget.name}`)
@@ -766,16 +731,9 @@ export const WorkspaceDialog = ({
               setKnowledgeView={setKnowledgeView}
               workspacePath={workspacePath}
               openNewFileModal={openNewFileModal}
-              path={path}
-              refresh={refresh}
-              loadingFiles={loadingFiles}
-              filesError={filesError}
-              fileGroups={fileGroups}
-              openFile={openFile}
-              preview={preview}
               openInKy={openInKy}
-              openWithSystem={openWithSystem}
               setDeletionTarget={setDeletionTarget}
+              filesVersion={filesVersion}
             />
           ) : tab === 'skills' ? (
             <WorkspaceSkillsPanel

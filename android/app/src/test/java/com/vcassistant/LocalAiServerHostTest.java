@@ -23,4 +23,13 @@ public class LocalAiServerHostTest {
         assertFalse(LocalAiServer.isLoopbackHostHeader("127.0.0.1:18343:evil"));
         assertFalse(LocalAiServer.isLoopbackHostHeader("[::2]:18343"));
     }
+
+    @Test
+    public void sseAcceptHeaderMustIncludeEventStream() {
+        assertTrue(LocalAiServer.isSseAccept("text/event-stream"));
+        assertTrue(LocalAiServer.isSseAccept("application/json, text/event-stream; charset=utf-8"));
+        assertFalse(LocalAiServer.isSseAccept(null));
+        assertFalse(LocalAiServer.isSseAccept("application/json"));
+    }
+
 }

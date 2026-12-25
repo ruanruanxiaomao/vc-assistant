@@ -1,4 +1,4 @@
-import { registerPlugin } from '@capacitor/core'
+import { registerPlugin, type PluginListenerHandle } from '@capacitor/core'
 
 export type FileEntry = {
   name: string
@@ -55,4 +55,97 @@ export type AgentToolsPlugin = {
   cancelReadUrl(options: { callId: string }): Promise<void>
 }
 
-export const AgentTools = registerPlugin<AgentToolsPlugin>('AgentTools')
+export type ArchiveEntry = {
+  path: string
+  size: number
+  compressedSize: number
+  isDirectory: boolean
+  encrypted: boolean
+}
+
+export type ArchiveListResult = {
+  path: string
+  encrypted: boolean
+  totalEntries: number
+  returnedEntries: number
+  truncated: boolean
+  archiveBytes: number
+  uncompressedBytes: number
+  entries: ArchiveEntry[]
+}
+
+export interface AgentToolsPluginArchiveExtensions {
+  moveFile(options: { from: string; to: string }): Promise<{
+    from: string
+    to: string
+    moved: boolean
+  }>
+  mkdir(options: { path: string }): Promise<{ path: string; created: boolean }>
+  listArchive(options: {
+    path: string
+    password?: string
+    charset?: string
+    maxEntries?: number
+  }): Promise<ArchiveListResult>
+  zipFiles(options: {
+    sources: string[]
+    destZip: string
+    password?: string
+    level?: number
+    opId?: string
+  }): Promise<{ path: string; entryCount: number; totalBytes: number; archiveBytes: number; opId: string }>
+  unzipFile(options: {
+    srcArchive: string
+    srcScope?: 'workspace' | 'phone'
+    destDir?: string
+    entries?: string[]
+    password?: string
+    charset?: string
+    smartFolder?: boolean
+    opId?: string
+  }): Promise<{ path: string; entryCount: number; totalBytes: number; opId: string }>
+  cancelArchiveOp(options: { opId: string }): Promise<{ opId: string; cancelled: boolean }>
+  transferFile(options: {
+    fromScope: 'workspace' | 'phone'
+    fromPath: string
+    toScope: 'workspace' | 'phone'
+    toPath: string
+    mode: 'copy' | 'move'
+    opId?: string
+  }): Promise<{
+    fromScope: string
+    from: string
+    toScope: string
+    to: string
+    isDirectory: boolean
+    size: number
+    moved: boolean
+    opId: string
+  }>
+  shareFile(options: {
+    path: string
+    scope?: 'workspace' | 'phone'
+  }): Promise<{ shared: boolean; name: string }>
+  importSafFiles(options: { destDir: string }): Promise<
+    | { cancelled: true }
+    | { cancelled: false; files: Array<{ path: string; name: string; size: number }> }
+  >
+  addListener(
+    eventName: 'archiveProgress',
+    listenerFunc: (event: ArchiveProgressEvent) => void
+  ): Promise<PluginListenerHandle>
+  removeAllListeners(eventName?: string): Promise<void>
+}
+
+export type ArchiveProgressEvent = {
+  opId: string
+  phase: string
+  percent: number
+  currentEntry: string
+  processedBytes: number
+  totalBytes: number
+}
+
+export const AgentTools = registerPlugin<AgentToolsPlugin & AgentToolsPluginArchiveExtensions>(
+  'AgentTools'
+)

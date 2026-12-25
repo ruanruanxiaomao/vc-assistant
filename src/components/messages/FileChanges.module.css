@@ -1,5 +1,28 @@
+.summaryBar {
+  display: flex;
+  width: fit-content;
+  max-width: 100%;
+  align-items: center;
+  gap: 6px;
+  min-height: 30px;
+  margin: 6px 0 2px;
+  padding: 4px 10px;
+  border: 1px solid var(--border-hairline);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.summaryBar:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
 .panel {
-  margin: 8px 0;
+  margin: 6px 0 8px;
   padding: 10px 12px;
   border: 1px solid var(--border-hairline);
   border-radius: 12px;

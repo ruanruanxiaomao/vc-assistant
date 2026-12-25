@@ -2,6 +2,7 @@ import { useTranslate } from '../../i18n/index.js'
 import clsx from 'clsx'
 import { useIsMobile } from '../../app/viewport.js'
 import { memo, useMemo } from 'react'
+import { Capacitor } from '@capacitor/core'
 import {
   IconClawdAnimated64,
   IconDownloadOutline16,
@@ -10,6 +11,7 @@ import {
   IconWarningOutline16,
 } from '../base/icons.js'
 import { sendToKyInbox } from '../../services/bridge/localAiServer.js'
+import { writeWorkspaceFile } from '../../services/agent/tools.js'
 import { describeReply } from '../../services/chat/describe.js'
 import { formatTokens } from '../../utils/format.js'
 import { canContinueReply } from '../../services/chat/reply.js'
@@ -31,8 +33,8 @@ import { Markdown } from '../markdown/Markdown.js'
 import { SiteThumbnails } from '../search/SiteLogo.js'
 import { toggleSearchPanel, useSearchPanel } from '../search/searchPanelState.js'
 import { ReadAloudButton } from './ReadAloudButton.js'
-import { WorkspaceArtifacts } from './WorkspaceArtifacts.js'
 import { FileChanges } from './FileChanges.js'
+import { collectKyDeliverablePaths, KyDeliveryCards } from './KyDeliveryCards.js'
 import { CopyButton } from './CopyButton.js'
 import { ExpertResourcesCard } from './ExpertResourcesCard.js'
 import { KnowledgeSources } from './KnowledgeSources.js'
@@ -108,18 +110,36 @@ export const AssistantMessage = memo(function AssistantMessage({
   const waiting =
     streaming && view.steps.length === 0 && !view.answer && !(thinkingVisible && message.thinking)
   const summaryEntry = `${message.id}-summary`
-  const downloadReply = () => {
+  const downloadReply = async () => {
     if (!copyText) {
+      return
+    }
+    const fileName = `reply-${message.id.slice(0, 8)}.md`
+    if (Capacitor.isNativePlatform()) {
+      const path = `exports/${fileName}`
+      try {
+        await writeWorkspaceFile(path, copyText)
+        showToast(`已导出到工作区：${path}`)
+      } catch (error) {
+        showToast(`导出失败：${error instanceof Error ? error.message : String(error)}`)
+      }
       return
     }
     const blob = new Blob([copyText], { type: 'text/markdown;charset=utf-8' })
     const url = URL.createObjectURL(blob)
     const link = document.createElement('a')
     link.href = url
-    link.download = `reply-${message.id.slice(0, 8)}.md`
+    link.download = fileName
     link.click()
     setTimeout(() => URL.revokeObjectURL(url), 10_000)
   }
+  const hasKyCards =
+    !refused &&
+    collectKyDeliverablePaths(
+      responseText,
+      message.fileChanges,
+      message.knowledgeCitations?.map((citation) => citation.path)
+    ).length > 0
   const importToKy = () => {
     if (!copyText) {
       return
@@ -135,7 +155,7 @@ export const AssistantMessage = memo(function AssistantMessage({
       copyText,
       ephemeral ? undefined : { conversationId: sessionId, sessionTitle }
     )
-      .then(() => showToast('已发送到 KY，在 KY 的「AI 导入」里选择板块'))
+      .then(() => showToast('已发送到 KY，KY 在线时会自动导入打开'))
       .catch((error: unknown) =>
         showToast(`发送失败：${error instanceof Error ? error.message : 'VC 本地连接器未就绪'}`)
       )
@@ -185,7 +205,11 @@ export const AssistantMessage = memo(function AssistantMessage({
           <KnowledgeSources citations={message.knowledgeCitations} answerText={responseText} />
         ) : null}
         {!refused ? (
-          <WorkspaceArtifacts
+          <KyDeliveryCards
+            sessionId={sessionId}
+            message={message}
+            sessionTitle={sessionTitle}
+            ephemeral={ephemeral}
             text={responseText}
             excludePaths={message.knowledgeCitations?.map((citation) => citation.path)}
           />
@@ -298,15 +322,17 @@ export const AssistantMessage = memo(function AssistantMessage({
               {copyText ? (
                 <IconButton
                   icon={<IconDownloadOutline16 />}
-                  tooltip="下载为 Markdown"
+                  tooltip={
+                    Capacitor.isNativePlatform() ? '导出 Markdown 到工作区' : '下载为 Markdown'
+                  }
                   tooltipPlacement="bottom"
-                  onClick={downloadReply}
+                  onClick={() => void downloadReply()}
                 />
               ) : null}
               {copyText ? (
                 <IconButton
                   icon={<IconSendOutline16 />}
-                  tooltip="导入 KY"
+                  tooltip={hasKyCards ? '把本条文字回复存为 KY 笔记' : '导入 KY'}
                   tooltipPlacement="bottom"
                   onClick={importToKy}
                 />

@@ -510,7 +510,13 @@ public class FileAccessPlugin extends Plugin {
             try {
                 call.resolve(work.run());
             } catch (Exception error) {
-                call.reject(error.getMessage() == null ? "手机文件操作失败" : error.getMessage());
+                String message = error.getMessage() == null ? "手机文件操作失败" : error.getMessage();
+                String code = ArchiveEngine.errorCode(error);
+                if (code != null) {
+                    call.reject(message, code, error);
+                } else {
+                    call.reject(message, error);
+                }
             }
         }, threadName).start();
     }
@@ -590,12 +596,19 @@ public class FileAccessPlugin extends Plugin {
 
     @PluginMethod
     public void zipPhonePath(PluginCall call) {
-        runAsync(call, "phone-zip", () -> phoneAllFiles().zipPhonePath(call));
+        ArchiveTasks.start(this::notifyListeners, call,
+            (opId, cancelled, progress) -> phoneAllFiles().zipPhonePath(call, progress, cancelled));
     }
 
     @PluginMethod
     public void unzipPhonePath(PluginCall call) {
-        runAsync(call, "phone-unzip", () -> phoneAllFiles().unzipPhonePath(call));
+        ArchiveTasks.start(this::notifyListeners, call,
+            (opId, cancelled, progress) -> phoneAllFiles().unzipPhonePath(call, progress, cancelled));
+    }
+
+    @PluginMethod
+    public void listPhoneArchive(PluginCall call) {
+        runAsync(call, "phone-list-archive", () -> phoneAllFiles().listPhoneArchive(call));
     }
 
     @PluginMethod

@@ -132,22 +132,37 @@ export const phoneTools: AgentToolDefinition[] = [
   ),
   defineTool(
     'phone_zip_path',
-    'Zip a file or directory into a new archive inside shared storage (requires all-files access). The user confirms before execution; the archive must not already exist and cannot be placed inside the source directory.',
+    'Zip one or more files/directories (from or sources[]) into a new ZIP archive inside shared storage (requires all-files access). Supports optional AES-256 password and UTF-8 names. The user confirms before execution; the archive must not already exist.',
     {
       from: {
         type: 'string',
-        description: 'Existing source file or directory to compress',
+        description: 'Existing source file or directory to compress (alternative to sources)',
+      },
+      sources: {
+        type: 'array',
+        items: { type: 'string' },
+        description: 'Multiple source files/directories to pack together (alternative to from)',
       },
       to: {
         type: 'string',
         description: 'New archive path (usually ending in .zip)',
       },
+      password: {
+        type: 'string',
+        description: 'Optional password to encrypt all entries with AES-256',
+      },
+      level: {
+        type: 'integer',
+        minimum: 0,
+        maximum: 9,
+        description: 'Compression level 0 to 9 (default 6)',
+      },
     },
-    ['from', 'to']
+    ['to']
   ),
   defineTool(
     'phone_unzip_path',
-    'Extract a zip archive into a new directory inside shared storage (requires all-files access). The user confirms before execution; the target directory must not already exist. Archives with entries escaping the target directory are rejected.',
+    'Extract a ZIP archive (including AES-256 or ZipCrypto password-protected archives) into a new directory inside shared storage (requires all-files access). Supports selective entries and charset override. Entries escaping the target directory are rejected. The user confirms before execution.',
     {
       from: {
         type: 'string',
@@ -157,8 +172,49 @@ export const phoneTools: AgentToolDefinition[] = [
         type: 'string',
         description: 'New directory to extract into',
       },
+      password: {
+        type: 'string',
+        description: 'Password for encrypted ZIP archives',
+      },
+      charset: {
+        type: 'string',
+        enum: ['auto', 'utf-8', 'gb18030'],
+        description: 'Entry filename charset override (default auto)',
+      },
+      entries: {
+        type: 'array',
+        items: { type: 'string' },
+        description: 'Optional exact entry names to extract selectively',
+      },
+      smartFolder: {
+        type: 'boolean',
+        description: 'Unwrap single top-level folder or wrap loose files (default false for explicit target dir)',
+      },
     },
     ['from', 'to']
+  ),
+  defineTool(
+    'phone_list_archive',
+    'Preview entries of a ZIP, 7z, TAR, TAR.GZ, TAR.XZ or GZ archive in shared storage before extracting (requires all-files access). Read-only: returns entry paths, sizes, directory and encryption flags without extracting.',
+    {
+      path: { type: 'string', description: 'Existing archive path (.zip/.7z/.tar.gz/.tgz/.tar.xz/.tar/.gz)' },
+      password: {
+        type: 'string',
+        description: 'Optional password if encrypted headers need a password to list',
+      },
+      charset: {
+        type: 'string',
+        enum: ['auto', 'utf-8', 'gb18030'],
+        description: 'Entry filename charset override (default auto)',
+      },
+      maxEntries: {
+        type: 'integer',
+        minimum: 1,
+        maximum: 20000,
+        description: 'Maximum entries to return (default 2000)',
+      },
+    },
+    ['path']
   ),
   defineTool(
     'run_shell_command',

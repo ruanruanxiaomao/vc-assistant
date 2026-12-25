@@ -83,6 +83,17 @@ type ChatChunk = {
 const DEFAULT_MAX_ROUNDS = 6
 const MAX_TOOL_RESULT = 24_000
 
+/** 原 response-craft / answer-preferences 的内置技能已移出技能库，核心规则放在全局系统提示层。 */
+export const GLOBAL_RESPONSE_GUIDANCE = `## 回答呈现与风格偏好
+- 语言跟随用户当前消息，默认中文；先给答案或核心判断，再给依据与下一步。简单问题 1–3 段或几条要点，只有复杂问题才分节；删除「这是一个很好的问题」「总而言之」「希望对你有帮助」「作为 AI」等填充语，不要复读式总结。
+- 不确定时明确说「推测 / 需核实 / 取决于」；不编造数据、论文、链接、年份或引用。用户明确指定格式或已保存的长期偏好优先于默认值。
+- Markdown：长回答用 ## / ###，避免 #；对比、参数、方案用表格，步骤用编号列表，代码/命令/配置放带语言标识的代码块；数学公式行内 $...$、独立 $$...$$；列表最多两层，重点适度加粗，不用加粗代替结构，不堆 emoji。
+- 聊天区可渲染语义提示块：仅在区分证据强度或限制时使用独占一行的 > [!结论] / > [!已证实] / > [!证据] / > [!初步证据] / > [!来源] / > [!注意] / > [!局限]，不要把推测标成已证实或当装饰堆砌。
+- 来源尽量可点击：重要事实、数据、论文、机构附 Markdown 链接并写清名称；本地工作区资料用「[来源: 路径]」。流程图/时间线按需用 mermaid，数据趋势或对比（至少 3 个数据点）用 chart，配图只用真实可访问图片；完整 HTML 页面仅在用户明确需要或 Markdown 明显不够时按 glass-html-page 技能生成并验证。
+- 回答风格偏好选项：每个对话最多一次，仅在用户开始会持续/重复的输出类型且当前无已确认偏好、询问调整风格但未明确长期生效、或刚给出风格反馈时，在最终回答最末尾附严格 JSON 的 preference-options 代码块。格式为：\`\`\`preference-options
+{"question":"简短具体问题（≤60字）","options":[{"label":"短选项（≤16字）","memory":"回答风格：可执行的长期偏好（≤100字）"}]}
+\`\`\`；options 为 2–4 项且推荐项放第一，支持多选时写独立维度。块前不要写「以下是选项」等话术，正文里不要重复选项文字，纯 Markdown 外不要再包其他内容。不要用 ask_user 询问可选偏好，不要自己调 remember_memory 保存这些选项卡选项，也不要在用户确认前声称已保存；简单事实、闲聊、一次性短任务、用户说「直接回答」或本对话已出现选项块时不要输出。用户明确说「以后 / 每次 / 默认 / 一直…」时按新偏好回答，可按记忆工具说明保存；客户端会在用户点选并确认后写入长期记忆。`
+
 type AgentCheckpoint = StoredAgentCheckpoint
 
 /**
@@ -138,6 +149,8 @@ const toolLabel = (call: ToolCall) => {
       args.query ??
         args.url ??
         args.path ??
+        args.srcArchive ??
+        args.destZip ??
         args.title ??
         args.text ??
         args.name ??
@@ -164,6 +177,20 @@ const toolLabel = (call: ToolCall) => {
       return `正在写入文件：${query}`
     case 'delete_file':
       return `正在删除工作区文件：${query}`
+    case 'move_file':
+      return `正在移动/重命名文件：${query}`
+    case 'mkdir':
+      return `正在新建目录：${query}`
+    case 'list_archive':
+      return `正在预览压缩包目录：${query}`
+    case 'zip_files':
+      return `正在打包 ZIP：${query}`
+    case 'unzip_file':
+      return `正在解压压缩包：${query}`
+    case 'transfer_file':
+      return `正在跨区传输文件：${query}`
+    case 'phone_list_archive':
+      return `正在预览手机压缩包：${query}`
     case 'generate_pdf':
       return `正在生成 PDF：${query}`
     case 'generate_document':
@@ -338,7 +365,33 @@ const resultLabel = (call: ToolCall, result: string, failed: boolean) => {
     case 'phone_zip_path':
       return '手机文件已打包。'
     case 'phone_unzip_path':
+      if (result.includes('"NEED_PASSWORD"')) {
+        return '压缩包已加密，需要密码才能解压。'
+      }
+      if (result.includes('"WRONG_PASSWORD"')) {
+        return '解压失败：密码不正确。'
+      }
       return '手机文件已解压。'
+    case 'phone_list_archive':
+      return `手机压缩包预览完成，返回 ${result.length} 字目录信息。`
+    case 'move_file':
+      return '文件已移动/重命名。'
+    case 'mkdir':
+      return '目录已创建。'
+    case 'list_archive':
+      return `压缩包预览完成，返回 ${result.length} 字目录信息。`
+    case 'transfer_file':
+      return '文件跨区传输已完成。'
+    case 'zip_files':
+      return 'ZIP 压缩包已生成。'
+    case 'unzip_file':
+      if (result.includes('"NEED_PASSWORD"')) {
+        return '压缩包已加密，需要密码才能解压。'
+      }
+      if (result.includes('"WRONG_PASSWORD"')) {
+        return '解压失败：密码不正确。'
+      }
+      return '压缩包已解压完成。'
     case 'run_shell_command':
       return '系统命令已执行。'
     case 'get_screen_snapshot':
@@ -569,7 +622,7 @@ export async function* streamAgentChat(
           ? '- 论文写作、文献综述、参考文献核实优先用 academic_search 获取真实 DOI 与摘要；引用文献必须给出返回的 DOI 或链接，严禁编造未检索到的文献。'
           : null,
         hasTool('list_files') && hasTool('read_file') && hasTool('write_file')
-          ? `- 文件任务使用 list_files / read_file / write_file${pickTools('stat_file', 'append_to_file', 'copy_file').length > 0 ? ` / ${pickTools('stat_file', 'append_to_file', 'copy_file').join(' / ')}` : ''}，操作应用内工作区；当前项目绑定的手机文件夹（phone-folders/<id>，项目内会话共享）只读，可用 list_files / read_file 查看其中的文本文件，不能写入、删除、复制或生成文件。追加内容用 append_to_file，不要重写整个文件；复制文件用 copy_file，查看大小用 stat_file。system-files/ 和 phone-files/ 是私有授权目录，通用文件工具永久排除，不能靠开关绕过；授权文本、PDF、DOCX、XLSX/XLS、PPTX、EPUB 只用 list_authorized_files / read_authorized_file。只有用户明确要求删除工作区文件时才使用 delete_file，且不能删除私有授权目录或手机文件夹。`
+          ? `- 文件任务使用 list_files / read_file / write_file${pickTools('stat_file', 'append_to_file', 'copy_file').length > 0 ? ` / ${pickTools('stat_file', 'append_to_file', 'copy_file').join(' / ')}` : ''}，操作应用内工作区；当前项目绑定的手机文件夹（phone-folders/<id>，项目内会话共享）只读，可用 list_files / read_file 查看其中的文本文件，不能写入、删除、复制或生成文件。追加内容用 append_to_file，不要重写整个文件；复制文件用 copy_file，查看大小用 stat_file。移动/重命名用 move_file，新建目录用 mkdir，查看压缩包内容用 list_archive（支持 zip/7z/tar/tar.gz/tgz/tar.xz/gz，先看再解），多文件打包用 zip_files（产 ZIP，支持 AES-256 password），解压或按 entries 单文件提取用 unzip_file（支持上述多格式与 password/charset/smartFolder；密码问题会返回 NEED_PASSWORD/WRONG_PASSWORD，向用户索要密码，不要猜测）。system-files/ 和 phone-files/ 是私有授权目录，通用文件工具永久排除，不能靠开关绕过；授权文本、PDF、DOCX、XLSX/XLS、PPTX、EPUB 只用 list_authorized_files / read_authorized_file。只有用户明确要求删除工作区文件时才使用 delete_file，且不能删除私有授权目录或手机文件夹。`
           : null,
         hasTool('update_todo')
           ? '- 需要多步完成的任务，先用 update_todo 建立 3-8 项清单，并在每完成一步后更新清单；简单问答或一两步就能完成的事不要创建清单。'
@@ -595,8 +648,11 @@ export async function* streamAgentChat(
         hasTool('import_ky_bundle')
           ? '- 用户给出 KY 学习台「导出给 VC」的 JSON（附件或工作区路径）并要求导入时，使用 import_ky_bundle；先用 dryRun=true 报告将导入的内容，再按用户确认执行。导入的学习资料落在 workspace/imports/ky-next/，闪卡进入闪卡库，重复题干会跳过。'
           : null,
+        hasTool('publish_ky_reader')
+          ? '- 用户要「生成精读 / 外刊精读 / 双语精读发到 KY」时，优先调用 publish_ky_reader 直接产出结构化 paragraphs（每句 en/cn、可选 vocab/syntax），它会校验落盘并通过 MCP 实时推送到 KY 自动打开；不要手写 fields 漂移的 JSON 再用 write_file。其它模块结构化数据用 publish_ky_json。'
+          : '',
         hasTool('send_file_to_ky')
-          ? '- 用户要求把生成的文档放到 KY 里阅读/操作时，用 send_file_to_ky 传工作区路径（支持 .md/.markdown/.txt/.pdf/.epub/.html）；Markdown/文本走收件箱文本导入，PDF/EPUB/HTML 走收件箱文件链接由 KY 拉取打开。生成文档后如果用户明确要在 KY 里看，直接调用该工具，不要再生成 JSON。'
+          ? '- 用户要求把工作区已有文件放到 KY 里阅读/操作时，用 send_file_to_ky 传工作区路径（支持 .json/.md/.markdown/.txt/.pdf/.epub/.html）；.json 会自动预检并按模块路由，Markdown/文本走 KY 查看器，PDF/EPUB/HTML 走文件链接打开。'
           : null,
         memoryTools.length > 0
           ? `- 用户明确要求记住、更新或忘记信息（包括明确说“以后都……”的长期风格偏好）时，使用 ${memoryTools.join(' / ')}；只保存稳定且有用的信息，不保存密钥、身份、健康等敏感信息。回答末尾选项卡的确认由客户端保存，不需要调用这些工具。`
@@ -608,7 +664,7 @@ export async function* streamAgentChat(
           ? `- 设备状态、已安装应用和授权文件只有在用户开启对应权限后才会提供工具（当前可用：${deviceTools.join('、')}）。不要尝试绕过授权读取其他文件、短信、联系人或通知。`
           : null,
         hasTool('phone_list_dir')
-          ? '- 已授予所有文件访问时，可用 phone_list_dir / phone_read_file 直接列出或读取共享存储内的文本文件（路径用 /storage/emulated/0/... 或相对存储根的路径）。phone_write_file / phone_move_path / phone_copy_path / phone_zip_path / phone_unzip_path / phone_delete_path / phone_mkdir 会先经过用户确认，被拒就停下并如实说明，不要绕过。不要访问 Android/data、obb、media 等受保护目录，不要读取密钥、证件等敏感文件正文，除非用户明确要求。手机文件删除会先移入回收站，覆盖写入会先备份，可用 phone_undo_last 撤销最近一步。找文件先用 phone_search 按文件名搜索（必要时打开正文搜索），不必逐层列目录。共享存储里的 PDF/Office/EPUB 先用 phone_import_file 复制到工作区，再用 read_phone_document 提取文字。系统命令工具 run_shell_command 仅在用户开启系统命令开关并授权 Shizuku 后可用，命令只能是空格分隔的简单命令（允许列表与禁用项见工具描述），每次执行都会先经过用户确认并记入审计日志；被拒或被策略拒绝时如实说明，不要用引号、管道、分号绕过限制。'
+          ? '- 已授予所有文件访问时，可用 phone_list_dir / phone_read_file 直接列出或读取共享存储内的文本文件（路径用 /storage/emulated/0/... 或相对存储根的路径）。phone_write_file / phone_move_path / phone_copy_path / phone_zip_path / phone_unzip_path / phone_delete_path / phone_mkdir 会先经过用户确认，被拒就停下并如实说明，不要绕过；压缩包可先用只读的 phone_list_archive 预览目录，加密压缩包传 password、中文乱码时切换 charset。不要访问 Android/data、obb、media 等受保护目录，不要读取密钥、证件等敏感文件正文，除非用户明确要求。手机压缩包同样支持 zip/7z/tar/tar.gz/tar.xz/gz 预览与解压；transfer_file 可在 workspace 与 phone 作用域间流式复制或移动文件/目录（如从 Download 导入工作区、成品导出到 Download）。手机文件删除会先移入回收站，覆盖写入会先备份，可用 phone_undo_last 撤销最近一步。找文件先用 phone_search 按文件名搜索（必要时打开正文搜索），不必逐层列目录。共享存储里的 PDF/Office/EPUB 先用 phone_import_file 复制到工作区，再用 read_phone_document 提取文字。系统命令工具 run_shell_command 仅在用户开启系统命令开关并授权 Shizuku 后可用，命令只能是空格分隔的简单命令（允许列表与禁用项见工具描述），每次执行都会先经过用户确认并记入审计日志；被拒或被策略拒绝时如实说明，不要用引号、管道、分号绕过限制。'
           : null,
         hasTool('get_screen_snapshot')
           ? '- 无障碍界面自动化仅在用户开启开关且服务已启用后可用：先用 get_screen_snapshot 读取当前界面，再用 tap_ui_node/tap_ui_text/input_ui_text/scroll_ui_node/press_key/launch_app 操作，自动化开关开启即为常驻授权，逐步操作不再弹窗确认，悬浮窗会实时显示当前步骤且可随时点停止，收到停止结果必须立即停手。用 launch_app 打开银行/支付类应用把用户带到界面是可以的，但结果带 sensitiveTarget 或快照 sensitiveScreen 时，必须停手提醒用户亲自完成转账、付款、密码与验证码输入，不要重试被拦截的操作，用户完成后再读取结果。界面节点很少或为零时（如微信等不暴露节点树的应用、纯图片/WebView 页面），先用 see_screen 看带 0..1000 坐标网格的截图，按网格标签读坐标、用 tap_screen 点击 / swipe_screen 滑动、点开输入框后用 type_text 输入；坐标点按前必须先看最新截图，点完后重新截图或快照核对结果，坐标通道受银行类应用与敏感关键词拦截约束，资金/密码/验证码画面一律停手交还用户。see_screen 返回视觉不可用时如实提醒用户在设置中开启视觉识图并选择支持视觉的识图模型档案，不要自行降级猜测或反复重试；有节点时仍优先节点索引定位（最精确可靠）。'

@@ -9,6 +9,7 @@ import {
   movePhonePath,
   readPhoneText,
   inspectPhonePath,
+  listPhoneArchive,
   searchPhonePath,
   unzipPhonePath,
   writePhoneText,
@@ -18,12 +19,12 @@ import { recordPhoneOp, undoLastPhoneOp } from '../../systemAccess/phoneOpLog.js
 import { documentFormatFromName, parseDocumentBytes } from '../../documents/index.js'
 import { AgentTools } from '../agentToolsPlugin.js'
 import type { ToolExecution } from '../toolRuntime.js'
-import { requirePhoneFilesAccess } from '../toolRuntime.js'
+import { passwordErrorToJson, requirePhoneFilesAccess, stringListArg } from '../toolRuntime.js'
 
 export const runPhoneTools = async (
   execution: ToolExecution
 ): Promise<string | undefined> => {
-  const { name, args, approvePhoneChange } = execution
+  const { name, args, rawArgs, approvePhoneChange } = execution
   switch (name) {
     case 'read_phone_document': {
       const settings = useSettings.getState()
@@ -157,16 +158,28 @@ export const runPhoneTools = async (
     }
     case 'phone_zip_path': {
       requirePhoneFilesAccess()
+      const sources = stringListArg(rawArgs.sources)
       const from = args.from.trim()
+      if (sources.length === 0 && from) {
+        sources.push(from)
+      }
       const to = args.to.trim()
+      if (sources.length === 0) {
+        throw new Error('请提供 from 或 sources 打包源')
+      }
       await approvePhoneChange(
-        from,
+        sources[0],
         'create',
-        `将打包手机文件：${from} → ${to}`,
+        `将打包手机文件（${sources.length} 项：${sources.join('、')}）→ ${to}`,
         '用户拒绝打包手机文件，压缩包未创建'
       )
-      const result = await zipPhonePath(from, to)
-      recordPhoneOp({ op: 'zip', path: to, from, to })
+      const level = args.level.trim() ? Number(args.level) : undefined
+      const result = await zipPhonePath(from, to, {
+        sources: sources.length > 1 || rawArgs.sources !== undefined ? sources : undefined,
+        password: args.password || undefined,
+        level,
+      })
+      recordPhoneOp({ op: 'zip', path: to, from: sources.join(','), to })
       return JSON.stringify(result)
     }
     case 'phone_unzip_path': {
@@ -179,9 +192,44 @@ export const runPhoneTools = async (
         `将解压手机文件：${from} → ${to}`,
         '用户拒绝解压手机文件，文件未解压'
       )
-      const result = await unzipPhonePath(from, to)
-      recordPhoneOp({ op: 'unzip', path: to, from, to })
-      return JSON.stringify(result)
+      const smartFolder =
+        args.smartFolder === '' ? undefined : args.smartFolder === 'true'
+      try {
+        const result = await unzipPhonePath(from, to, {
+          password: args.password || undefined,
+          charset: args.charset || undefined,
+          entries: stringListArg(rawArgs.entries),
+          smartFolder,
+        })
+        recordPhoneOp({ op: 'unzip', path: to, from, to })
+        return JSON.stringify(result)
+      } catch (error) {
+        const mapped = passwordErrorToJson(error)
+        if (mapped) {
+          return mapped
+        }
+        throw error
+      }
+    }
+    case 'phone_list_archive': {
+      requirePhoneFilesAccess()
+      const path = args.path.trim()
+      const maxEntries = args.maxEntries.trim() ? Number(args.maxEntries) : undefined
+      try {
+        return JSON.stringify(
+          await listPhoneArchive(path, {
+            password: args.password || undefined,
+            charset: args.charset || undefined,
+            maxEntries,
+          })
+        )
+      } catch (error) {
+        const mapped = passwordErrorToJson(error)
+        if (mapped) {
+          return mapped
+        }
+        throw error
+      }
     }
 
     case 'phone_delete_path': {

@@ -210,6 +210,10 @@ public class LocalAiServer extends NanoHTTPD {
         if (method == Method.OPTIONS) {
             return cors(newFixedLengthResponse(Response.Status.NO_CONTENT, JSON, ""));
         }
+        if ("/ky/ping".equals(uri) && method == Method.GET) {
+            lastKyHeartbeatAt = System.currentTimeMillis();
+            return json(Response.Status.OK, "{\"ok\":true}");
+        }
         if ("/health".equals(uri)) {
             try {
                 JSONObject body = new JSONObject()
@@ -271,8 +275,10 @@ public class LocalAiServer extends NanoHTTPD {
             if (method == Method.POST) {
                 return mcpHandle(session);
             }
-            // 无状态实现不支持服务端主动推送的 GET 流，按规范回 405。
-            return json(Response.Status.METHOD_NOT_ALLOWED, error("GET /mcp not supported (stateless)"));
+            if (method == Method.GET) {
+                return mcpSseStream(session);
+            }
+            return json(Response.Status.METHOD_NOT_ALLOWED, error("仅支持 POST /mcp 与 GET /mcp (SSE)"));
         }
         return json(Response.Status.NOT_FOUND, error("unknown endpoint: " + uri));
     }
@@ -417,6 +423,7 @@ public class LocalAiServer extends NanoHTTPD {
         if (item == null) {
             throw new Exception("空内容");
         }
+        int count;
         synchronized (STORE_LOCK) {
             ensureStoreLoadedLocked();
             if (item.optString("id", "").isEmpty()) {
@@ -430,12 +437,20 @@ public class LocalAiServer extends NanoHTTPD {
                 INBOX.remove(INBOX.size() - 1);
             }
             saveStoreLocked();
-            return INBOX.size();
+            count = INBOX.size();
         }
+        // 在释放存储锁之后再写 SSE 管道，避免慢客户端阻塞收件箱读写。
+        broadcastInboxUpdated(item);
+        return count;
     }
 
     /** 按条目 id 确认移除；仅当文件令牌不再被其它条目引用时一并撤销。返回剩余条数。 */
     public static int ackInboxItems(JSONArray ids) throws Exception {
+        return ackInboxItemsInternal(ids, null);
+    }
+
+    private static int ackInboxItemsInternal(JSONArray ids, java.util.Map<String, JSONObject> removedOut)
+            throws Exception {
         synchronized (STORE_LOCK) {
             ensureStoreLoadedLocked();
             java.util.Set<String> wanted = new java.util.HashSet<>();
@@ -453,6 +468,9 @@ public class LocalAiServer extends NanoHTTPD {
                 JSONObject item = iterator.next();
                 if (wanted.contains(item.optString("id", ""))) {
                     iterator.remove();
+                    if (removedOut != null) {
+                        removedOut.put(item.optString("id", ""), new JSONObject(item.toString()));
+                    }
                     String token = item.optString("fileToken", "");
                     if (!token.isEmpty()) {
                         releasedTokens.add(token);
@@ -621,10 +639,29 @@ public class LocalAiServer extends NanoHTTPD {
             properties.put("content", new JSONObject().put("type", "string"));
             properties.put("conversationId", new JSONObject().put("type", "string"));
             properties.put("sessionTitle", new JSONObject().put("type", "string"));
+            properties.put("targetModule", new JSONObject().put("type", "string")
+                    .put("enum", new JSONArray(java.util.Arrays.asList(
+                            "auto", "reader", "math", "wrongbook", "essay", "vocab", "schedule", "md", "doc")))
+                    .put("description", "目标模块提示，auto 表示由 KY 自动识别"));
+            properties.put("openImmediately", new JSONObject().put("type", "boolean")
+                    .put("description", "导入后是否立即跳转打开（默认 true；false 则静默导入并提示）"));
         } else if (name.equals("inbox_ack")) {
             properties.put("ids", new JSONObject().put("type", "array")
                     .put("items", new JSONObject().put("type", "string"))
-                    .put("description", "已成功处理并落库的收件箱条目 id 列表"));
+                    .put("description", "已处理的收件箱条目 id 列表（与 receipts 二选一或同时提供）"));
+            properties.put("receipts", new JSONObject().put("type", "array")
+                    .put("description", "结构化签收回执；imported/rejected 都会移出队列，rejected 原因实时回传 VC")
+                    .put("items", new JSONObject()
+                            .put("type", "object")
+                            .put("properties", new JSONObject()
+                                    .put("id", new JSONObject().put("type", "string"))
+                                    .put("status", new JSONObject().put("type", "string")
+                                            .put("enum", new JSONArray(java.util.Arrays.asList("imported", "rejected"))))
+                                    .put("targetModule", new JSONObject().put("type", "string"))
+                                    .put("itemId", new JSONObject().put("type", "string"))
+                                    .put("summary", new JSONObject().put("type", "string"))
+                                    .put("error", new JSONObject().put("type", "string")))
+                            .put("required", new JSONArray(java.util.Arrays.asList("id", "status")))));
         }
         JSONObject schema = new JSONObject()
                 .put("type", "object")
@@ -651,7 +688,7 @@ public class LocalAiServer extends NanoHTTPD {
                         "把一条内容投递到 KY 收件箱（KY 侧拉取后决定导入板块）",
                         false, "content"))
                 .put(mcpTool("inbox_list", "列出 KY 收件箱当前全部条目（JSON）", true))
-                .put(mcpTool("inbox_ack", "按条目 id 确认移除已处理完成的收件箱条目，并释放独占文件令牌", false, "ids"))
+                .put(mcpTool("inbox_ack", "按条目 id 或结构化 receipts 确认移除已处理/已拒收的收件箱条目，释放文件令牌并把结果回传 VC", false))
                 .put(mcpTool("inbox_clear", "清空 KY 收件箱", false));
     }
 
@@ -682,7 +719,19 @@ public class LocalAiServer extends NanoHTTPD {
                         .put("conversationId", args.optString("conversationId", ""))
                         .put("source", "mcp");
                 KyQuotePlugin.setPendingPayload(payload.toString());
-                return toolText("引用已送达 VC；打开 VC 后将填入对应会话输入框。");
+                // 主动把 VC 拉到前台触发 onNewIntent → dispatchKyQuote，避免单屏下用户还需手动切 App。
+                try {
+                    if (appContext != null) {
+                        android.content.Intent front = new android.content.Intent(appContext, MainActivity.class)
+                                .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK
+                                        | android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP);
+                        front.putExtra("ky_quote_now", true);
+                        appContext.startActivity(front);
+                    }
+                } catch (Exception launchError) {
+                    android.util.Log.w("LocalAiServer", "拉起 VC 接收引用失败，已保留待消费引用", launchError);
+                }
+                return toolText("引用已送达 VC 并拉起原会话输入框。");
             }
             case "inbox_push": {
                 String content = args.optString("content", "");
@@ -696,12 +745,17 @@ public class LocalAiServer extends NanoHTTPD {
                         .put("src", "mcp");
                 String conversationId = args.optString("conversationId", "");
                 String sessionTitle = args.optString("sessionTitle", "");
+                String targetModule = args.optString("targetModule", "");
                 if (!conversationId.isEmpty()) {
                     item.put("conversationId", conversationId);
                 }
                 if (!sessionTitle.isEmpty()) {
                     item.put("sessionTitle", sessionTitle);
                 }
+                if (!targetModule.isEmpty()) {
+                    item.put("targetModule", targetModule);
+                }
+                item.put("openImmediately", !args.has("openImmediately") || args.optBoolean("openImmediately", true));
                 int count = addInboxItem(item);
                 return toolText("已写入 KY 收件箱，当前共 " + count + " 条。");
             }
@@ -709,11 +763,57 @@ public class LocalAiServer extends NanoHTTPD {
                 return toolText(inboxJson());
             case "inbox_ack": {
                 JSONArray ids = args.optJSONArray("ids");
-                if (ids == null) {
-                    return toolError("缺少 ids 参数");
+                JSONArray receipts = args.optJSONArray("receipts");
+                java.util.Set<String> allIds = new java.util.LinkedHashSet<>();
+                if (ids != null) {
+                    for (int i = 0; i < ids.length(); i++) {
+                        String value = ids.optString(i, "");
+                        if (!value.isEmpty()) {
+                            allIds.add(value);
+                        }
+                    }
                 }
-                int remaining = ackInboxItems(ids);
-                return toolText(new JSONObject().put("ok", true).put("count", remaining).toString());
+                if (receipts != null) {
+                    for (int i = 0; i < receipts.length(); i++) {
+                        JSONObject receipt = receipts.optJSONObject(i);
+                        if (receipt != null && !receipt.optString("id", "").isEmpty()) {
+                            allIds.add(receipt.optString("id", ""));
+                        }
+                    }
+                }
+                if (allIds.isEmpty()) {
+                    return toolError("缺少 ids 或 receipts 参数");
+                }
+                java.util.Map<String, JSONObject> removed = new java.util.HashMap<>();
+                int remaining = ackInboxItemsInternal(new JSONArray(allIds), removed);
+                if (receipts != null) {
+                    for (int i = 0; i < receipts.length(); i++) {
+                        JSONObject receipt = receipts.optJSONObject(i);
+                        if (receipt == null) {
+                            continue;
+                        }
+                        String receiptId = receipt.optString("id", "");
+                        if (receiptId.isEmpty()) {
+                            continue;
+                        }
+                        JSONObject oldItem = removed.get(receiptId);
+                        String targetModule = receipt.optString("targetModule",
+                                oldItem != null ? oldItem.optString("targetModule", "") : "");
+                        JSONObject event = new JSONObject()
+                                .put("id", receiptId)
+                                .put("status", "rejected".equals(receipt.optString("status")) ? "rejected" : "imported")
+                                .put("targetModule", targetModule)
+                                .put("itemId", receipt.optString("itemId", ""))
+                                .put("summary", receipt.optString("summary", ""))
+                                .put("error", receipt.optString("error", ""))
+                                .put("title", oldItem != null ? oldItem.optString("title", "") : "")
+                                .put("type", oldItem != null ? oldItem.optString("type", "") : "")
+                                .put("ts", System.currentTimeMillis());
+                        emitDeliveryReceipt(event);
+                    }
+                }
+                return toolText(new JSONObject().put("ok", true).put("count", remaining)
+                        .put("receipts", receipts != null ? receipts.length() : 0).toString());
             }
             case "inbox_clear":
                 clearInboxAndSharedFiles();
@@ -778,6 +878,238 @@ public class LocalAiServer extends NanoHTTPD {
                 return json(Response.Status.INTERNAL_ERROR, error("mcp failed: " + error.getMessage()));
             }
         }
+    }
+
+    /* ── MCP GET /mcp SSE 服务端推送（2025-03-26）：KY 长连监听收件箱更新，
+       替代单纯依赖切前台拉取。只发轻量通知，数据仍由 KY 走 MCP 工具拉取。 ── */
+
+    private static final java.util.Set<SseClient> SSE_CLIENTS = java.util.concurrent.ConcurrentHashMap.newKeySet();
+    private static final int MAX_SSE_CLIENTS = 8;
+    private static final long SSE_PING_INTERVAL_MS = 25_000L;
+
+    public interface KyDeliveryReceiptListener {
+        void onDeliveryReceipt(JSONObject event);
+    }
+
+    private static volatile KyDeliveryReceiptListener receiptListener;
+
+    public static void setKyDeliveryReceiptListener(KyDeliveryReceiptListener listener) {
+        receiptListener = listener;
+    }
+
+    private static final class SseClient {
+        final PipedOutputStream out;
+        final PipedInputStream in;
+        volatile boolean closed = false;
+        private Thread keepAliveThread;
+
+        SseClient() throws IOException {
+            out = new PipedOutputStream();
+            in = new PipedInputStream(out, 64 * 1024);
+        }
+
+        synchronized boolean writeFrame(String frame) {
+            if (closed) {
+                return false;
+            }
+            try {
+                out.write(frame.getBytes(StandardCharsets.UTF_8));
+                out.flush();
+                return true;
+            } catch (IOException error) {
+                close();
+                return false;
+            }
+        }
+
+        void startKeepAlive() {
+            Thread thread = new Thread(() -> {
+                while (!closed) {
+                    try {
+                        Thread.sleep(SSE_PING_INTERVAL_MS);
+                    } catch (InterruptedException interrupted) {
+                        return;
+                    }
+                    if (!writeFrame(": ping\n\n")) {
+                        return;
+                    }
+                }
+            }, "ky-mcp-sse-ping");
+            thread.setDaemon(true);
+            keepAliveThread = thread;
+            thread.start();
+        }
+
+        void close() {
+            synchronized (this) {
+                if (closed) {
+                    return;
+                }
+                closed = true;
+                closeQuietly(in);
+                closeQuietly(out);
+            }
+            if (keepAliveThread != null && keepAliveThread != Thread.currentThread()) {
+                keepAliveThread.interrupt();
+            }
+        }
+    }
+
+    static boolean isSseAccept(String accept) {
+        return accept != null && accept.toLowerCase(Locale.ROOT).contains("text/event-stream");
+    }
+
+    static String inboxUpdatedEventJson(String id, String targetModule) throws Exception {
+        return new JSONObject()
+                .put("jsonrpc", "2.0")
+                .put("method", "notifications/inbox_updated")
+                .put("params", new JSONObject()
+                        .put("count", 1)
+                        .put("latestId", id == null ? "" : id)
+                        .put("targetModule", targetModule == null || targetModule.isEmpty() ? "auto" : targetModule))
+                .toString();
+    }
+
+    /**
+     * NanoHTTPD 2.3.1 原生 ChunkedOutputStream 写完分块后不 flush，小 SSE 帧会积压在 socket 缓冲里。
+     * 这里自定义 send：每写完一个 chunk 立即 flush，并在连接关闭时回收 SseClient。
+     */
+    private static final class SseStreamResponse extends Response {
+        private final SseClient client;
+
+        SseStreamResponse(SseClient client) {
+            super(Response.Status.OK, SSE, client.in, -1);
+            this.client = client;
+            setKeepAlive(true);
+        }
+
+        @Override
+        protected void send(OutputStream outputStream) {
+            try {
+                StringBuilder head = new StringBuilder("HTTP/1.1 200 OK\r\n");
+                head.append("Content-Type: ").append(SSE).append("\r\n");
+                head.append("Transfer-Encoding: chunked\r\n");
+                String[] headerNames = {
+                        "Access-Control-Allow-Origin", "Vary", "Access-Control-Allow-Methods",
+                        "Access-Control-Allow-Headers", "Cache-Control", "X-Accel-Buffering"
+                };
+                for (String name : headerNames) {
+                    String value = getHeader(name);
+                    if (value != null) {
+                        head.append(name).append(": ").append(value).append("\r\n");
+                    }
+                }
+                head.append("Connection: keep-alive\r\n\r\n");
+                outputStream.write(head.toString().getBytes(StandardCharsets.UTF_8));
+                outputStream.flush();
+                byte[] buffer = new byte[8192];
+                int count;
+                while ((count = client.in.read(buffer)) > 0) {
+                    outputStream.write((Integer.toHexString(count) + "\r\n").getBytes(StandardCharsets.US_ASCII));
+                    outputStream.write(buffer, 0, count);
+                    outputStream.write(new byte[]{'\r', '\n'});
+                    outputStream.flush();
+                }
+                outputStream.write("0\r\n\r\n".getBytes(StandardCharsets.US_ASCII));
+                outputStream.flush();
+            } catch (IOException closedByPeer) {
+                // 客户端断开或读取中断：由 close() 回收连接池条目。
+            } finally {
+                closeQuietly(client.in);
+            }
+        }
+
+        @Override
+        public void close() {
+            SSE_CLIENTS.remove(client);
+            client.close();
+            try {
+                super.close();
+            } catch (IOException error) {
+                closeQuietly(client.in);
+            }
+        }
+    }
+
+    private Response mcpSseStream(IHTTPSession session) {
+        if (!isSseAccept(session.getHeaders().get("accept"))) {
+            return json(Response.Status.BAD_REQUEST, error("GET /mcp 需要 Accept: text/event-stream"));
+        }
+        for (SseClient existing : SSE_CLIENTS) {
+            if (existing.closed) {
+                SSE_CLIENTS.remove(existing);
+            }
+        }
+        if (SSE_CLIENTS.size() >= MAX_SSE_CLIENTS) {
+            return json(Response.Status.SERVICE_UNAVAILABLE, error("SSE 连接数已达上限，请稍后重试"));
+        }
+        try {
+            SseClient client = new SseClient();
+            if (!client.writeFrame(": connected\n\n")) {
+                client.close();
+                return json(Response.Status.INTERNAL_ERROR, error("无法建立 SSE 流"));
+            }
+            SSE_CLIENTS.add(client);
+            client.startKeepAlive();
+            Response response = new SseStreamResponse(client);
+            response.addHeader("Cache-Control", "no-cache");
+            response.addHeader("X-Accel-Buffering", "no");
+            return cors(response);
+        } catch (IOException failure) {
+            return json(Response.Status.INTERNAL_ERROR, error("SSE 初始化失败: " + failure.getMessage()));
+        }
+    }
+
+    private static volatile long lastKyHeartbeatAt = 0L;
+
+    private static final long KY_HEARTBEAT_TTL_MS = 8_000L;
+
+    public static boolean kyClientOnline() {
+        for (SseClient client : SSE_CLIENTS) {
+            if (client.closed) {
+                SSE_CLIENTS.remove(client);
+            }
+        }
+        if (SSE_CLIENTS.isEmpty()) {
+            return false;
+        }
+        // 内存管道写入无法触达对端 socket，需结合应用层心跳判断 KY WebView 是否仍在活动。
+        return System.currentTimeMillis() - lastKyHeartbeatAt < KY_HEARTBEAT_TTL_MS;
+    }
+
+    private static void broadcastInboxUpdated(JSONObject item) {
+        if (SSE_CLIENTS.isEmpty()) {
+            return;
+        }
+        String frame;
+        try {
+            frame = "data: " + inboxUpdatedEventJson(
+                    item.optString("id", ""), item.optString("targetModule", "auto")) + "\n\n";
+        } catch (Exception error) {
+            Log.w(TAG, "构造收件箱 SSE 通知失败", error);
+            return;
+        }
+        for (SseClient client : SSE_CLIENTS) {
+            if (!client.writeFrame(frame)) {
+                SSE_CLIENTS.remove(client);
+            }
+        }
+    }
+
+    private static void emitDeliveryReceipt(JSONObject receipt) {
+        KyDeliveryReceiptListener listener = receiptListener;
+        if (listener != null) {
+            listener.onDeliveryReceipt(receipt);
+        }
+    }
+
+    @Override
+    public void stop() {
+        for (SseClient client : SSE_CLIENTS) {
+            client.close();
+        }
+        SSE_CLIENTS.clear();
+        super.stop();
     }
 
     private Response proxyChat(IHTTPSession session) {
@@ -919,7 +1251,7 @@ public class LocalAiServer extends NanoHTTPD {
         return result.toString();
     }
 
-    private static void closeQuietly(OutputStream stream) {
+    private static void closeQuietly(java.io.Closeable stream) {
         try {
             stream.close();
         } catch (IOException ignored) {

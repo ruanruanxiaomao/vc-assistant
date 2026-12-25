@@ -1,5 +1,6 @@
 package com.vcassistant;
 
+import android.app.Activity;
 import android.app.ActivityManager;
 import android.content.ActivityNotFoundException;
 import android.content.ContentResolver;
@@ -15,23 +16,27 @@ import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.Typeface;
 import android.graphics.pdf.PdfDocument;
+import android.media.MediaScannerConnection;
 import android.os.BatteryManager;
 import android.os.Build;
 import android.os.Environment;
 import android.os.StatFs;
 import android.provider.MediaStore;
+import android.provider.OpenableColumns;
 import android.text.Layout;
 import android.text.StaticLayout;
 import android.text.TextPaint;
 import android.util.Base64;
 import android.webkit.MimeTypeMap;
 
+import androidx.activity.result.ActivityResult;
 import androidx.core.content.FileProvider;
 
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
+import com.getcapacitor.annotation.ActivityCallback;
 import com.getcapacitor.annotation.CapacitorPlugin;
 import com.tom_roush.pdfbox.android.PDFBoxResourceLoader;
 import com.tom_roush.pdfbox.io.MemoryUsageSetting;
@@ -43,6 +48,7 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.File;
+import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -84,6 +90,18 @@ public class AgentToolsPlugin extends Plugin {
     private static final java.util.Map<String, Call> ACTIVE_PUBLIC_READS =
         new java.util.concurrent.ConcurrentHashMap<>();
     private static boolean pdfBoxInitialized = false;
+
+    private interface ArchiveTask {
+        JSObject run(String opId, java.util.concurrent.atomic.AtomicBoolean cancelled,
+                     ArchiveEngine.ProgressListener progress) throws Exception;
+    }
+
+    private void runArchiveTask(PluginCall call, ArchiveTask task) {
+        ArchiveTasks.start(this::notifyListeners, call,
+            (opId, cancelled, progress) -> task.run(opId, cancelled, progress));
+    }
+
+
 
     private File workspaceRoot() {
         File root = new File(getContext().getFilesDir(), "agent-workspace");
@@ -870,6 +888,435 @@ public class AgentToolsPlugin extends Plugin {
         } catch (Exception error) {
             call.reject(error.getMessage() == null ? "Cannot delete file" : error.getMessage());
         }
+    }
+
+    @PluginMethod
+    public void moveFile(PluginCall call) {
+        try {
+            File root = workspaceRoot().getCanonicalFile();
+            File from = resolve(call.getString("from", ""));
+            File to = resolve(call.getString("to", ""));
+            if (from.equals(root)) {
+                call.reject("Cannot move workspace root");
+                return;
+            }
+            if (!from.exists()) {
+                call.reject("File does not exist: " + call.getString("from", ""));
+                return;
+            }
+            if (to.exists()) {
+                call.reject("Target already exists: " + call.getString("to", ""));
+                return;
+            }
+            String toPath = to.toPath().toString();
+            if (from.isDirectory() && toPath.startsWith(from.toPath() + File.separator)) {
+                call.reject("Cannot move a directory into itself");
+                return;
+            }
+            File parent = to.getParentFile();
+            if (parent != null && !parent.exists() && !parent.mkdirs()) {
+                throw new IOException("Cannot create target parent directory");
+            }
+            Files.move(from.toPath(), to.toPath());
+            JSObject result = new JSObject();
+            result.put("from", relativePath(from));
+            result.put("to", relativePath(to));
+            result.put("moved", true);
+            call.resolve(result);
+        } catch (Exception error) {
+            call.reject(error.getMessage() == null ? "Cannot move file" : error.getMessage());
+        }
+    }
+
+    @PluginMethod
+    public void mkdir(PluginCall call) {
+        try {
+            File dir = resolve(call.getString("path", ""));
+            if (dir.exists() && !dir.isDirectory()) {
+                call.reject("Path already exists and is not a directory");
+                return;
+            }
+            if (!dir.exists() && !dir.mkdirs()) {
+                throw new IOException("Cannot create directory");
+            }
+            JSObject result = new JSObject();
+            result.put("path", relativePath(dir));
+            result.put("created", true);
+            call.resolve(result);
+        } catch (Exception error) {
+            call.reject(error.getMessage() == null ? "Cannot create directory" : error.getMessage());
+        }
+    }
+
+    @PluginMethod
+    public void listArchive(PluginCall call) {
+        new Thread(() -> {
+            try {
+                File file = resolve(call.getString("path", ""));
+                Integer maxEntries = call.getInt("maxEntries");
+                ArchiveEngine.ListResult listed = ArchiveEngine.list(
+                    file, call.getString("password"), call.getString("charset", "auto"), maxEntries);
+                JSObject result = new JSObject();
+                result.put("path", relativePath(file));
+                result.put("encrypted", listed.encrypted);
+                result.put("totalEntries", listed.totalEntries);
+                result.put("returnedEntries", listed.entries.size());
+                result.put("truncated", listed.truncated);
+                result.put("archiveBytes", listed.archiveBytes);
+                result.put("uncompressedBytes", listed.uncompressedBytes);
+                result.put("entries", ArchiveEngine.entriesToJson(listed.entries));
+                call.resolve(result);
+            } catch (Exception error) {
+                String code = ArchiveEngine.errorCode(error);
+                String message = error.getMessage() == null ? "Cannot read archive" : error.getMessage();
+                if (code != null) {
+                    call.reject(message, code, error);
+                } else {
+                    call.reject(message, error);
+                }
+            }
+        }, "archive-list").start();
+    }
+
+    @PluginMethod
+    public void zipFiles(PluginCall call) {
+        runArchiveTask(call, (opId, cancelled, progress) -> {
+            List<String> names = ArchiveEngine.stringList(call.getArray("sources"));
+            List<File> sources = new ArrayList<>();
+            for (String name : names) {
+                sources.add(resolve(name));
+            }
+            String destValue = call.getString("destZip", "");
+            if (destValue.trim().isEmpty()) {
+                throw new IOException("destZip is required");
+            }
+            File dest = resolve(destValue);
+            ArchiveEngine.ZipResult zipped = ArchiveEngine.zip(
+                sources, dest, call.getString("password"), call.getInt("level"), progress, cancelled);
+            JSObject result = new JSObject();
+            result.put("path", relativePath(dest));
+            result.put("entryCount", zipped.entryCount);
+            result.put("totalBytes", zipped.totalBytes);
+            result.put("archiveBytes", zipped.archiveBytes);
+            return result;
+        });
+    }
+
+    @PluginMethod
+    public void unzipFile(PluginCall call) {
+        runArchiveTask(call, (opId, cancelled, progress) -> {
+            String srcScope = call.getString("srcScope", "workspace");
+            File archive = resolveScope(srcScope, call.getString("srcArchive", ""), false);
+            String destValue = call.getString("destDir", "");
+            File dest;
+            if (destValue == null || destValue.trim().isEmpty()) {
+                String base = ArchiveEngine.stripArchiveExtension(archive.getName());
+                File baseDir = srcScope.equals("phone") ? workspaceRoot() : archive.getParentFile();
+                dest = new File(baseDir, base.isEmpty() ? "unpacked" : base);
+            } else {
+                dest = resolve(destValue);
+            }
+            ArchiveEngine.UnzipOptions options = new ArchiveEngine.UnzipOptions();
+            options.entries = ArchiveEngine.stringList(call.getArray("entries"));
+            options.password = call.getString("password");
+            options.charset = call.getString("charset", "auto");
+            Boolean smartFolder = call.getBoolean("smartFolder", true);
+            options.smartFolder = smartFolder == null || smartFolder;
+            ArchiveEngine.UnzipResult unzipped = ArchiveEngine.unzip(archive, dest, options, progress, cancelled);
+            JSObject result = new JSObject();
+            result.put("path", relativePath(unzipped.outputDir));
+            result.put("entryCount", unzipped.entryCount);
+            result.put("totalBytes", unzipped.totalBytes);
+            return result;
+        });
+    }
+
+    @PluginMethod
+    public void cancelArchiveOp(PluginCall call) {
+        ArchiveTasks.cancel(call);
+    }
+
+    private File resolveScope(String scope, String path, boolean writable) throws IOException {
+        if ("phone".equals(scope)) {
+            return new PhoneAllFiles(getContext()).resolvePhonePath(path, writable);
+        }
+        return resolve(path);
+    }
+
+    private String scopeRelative(String scope, File file) throws IOException {
+        if ("phone".equals(scope)) {
+            PhoneAllFiles phoneFiles = new PhoneAllFiles(getContext());
+            return phoneFiles.relativeToRoot(phoneFiles.storageRoot(), file);
+        }
+        return relativePath(file);
+    }
+
+    @PluginMethod
+    public void transferFile(PluginCall call) {
+        runArchiveTask(call, (opId, cancelled, progress) -> {
+            String fromScope = call.getString("fromScope", "workspace");
+            String toScope = call.getString("toScope", "workspace");
+            String mode = call.getString("mode", "copy");
+            File from = resolveScope(fromScope, call.getString("fromPath", ""), false).getCanonicalFile();
+            File to = resolveScope(toScope, call.getString("toPath", ""), true).getCanonicalFile();
+            if (!from.exists()) {
+                throw new IOException("源路径不存在：" + call.getString("fromPath", ""));
+            }
+            if (from.equals(to)) {
+                throw new IOException("源路径与目标路径相同");
+            }
+            if (from.isDirectory() && to.toPath().startsWith(from.toPath() + File.separator)) {
+                throw new IOException("目标路径不能位于源目录内部");
+            }
+            if (to.exists()) {
+                throw new IOException("目标路径已存在，不会覆盖：" + to.getName());
+            }
+            File parent = to.getParentFile();
+            if (parent != null && !parent.exists() && !parent.mkdirs()) {
+                throw new IOException("无法创建目标父目录");
+            }
+            if ("move".equals(mode) && from.renameTo(to)) {
+                JSObject moved = transferResult(fromScope, from, toScope, to);
+                moved.put("moved", true);
+                return moved;
+            }
+            File staging = new File(parent, ".vc_copy_" + UUID.randomUUID().toString().substring(0, 8) + ".tmp");
+            long totalBytes = sumTreeBytes(from, 0);
+            long[] done = {0};
+            try {
+                copyTreeWithProgress(from, staging, done, totalBytes, cancelled, progress);
+                if (!staging.renameTo(to)) {
+                    Files.move(staging.toPath(), to.toPath());
+                }
+                if ("move".equals(mode) && !deleteRecursively(from)) {
+                    throw new IOException("已复制到目标，但清理源路径失败");
+                }
+            } finally {
+                if (staging.exists()) {
+                    deleteRecursively(staging);
+                }
+            }
+            JSObject result = transferResult(fromScope, from, toScope, to);
+            result.put("moved", "move".equals(mode));
+            return result;
+        });
+    }
+
+    private JSObject transferResult(String fromScope, File from, String toScope, File to) throws IOException {
+        JSObject result = new JSObject();
+        result.put("fromScope", fromScope);
+        result.put("from", scopeRelative(fromScope, from));
+        result.put("toScope", toScope);
+        result.put("to", scopeRelative(toScope, to));
+        result.put("isDirectory", to.isDirectory());
+        result.put("size", to.isFile() ? to.length() : sumTreeBytes(to, 0));
+        return result;
+    }
+
+    private long sumTreeBytes(File file, int depth) throws IOException {
+        if (depth > 64 || Files.isSymbolicLink(file.toPath())) {
+            return 0;
+        }
+        if (file.isFile()) {
+            return file.length();
+        }
+        long total = 0;
+        File[] children = file.listFiles();
+        if (children != null) {
+            for (File child : children) {
+                total += sumTreeBytes(child, depth + 1);
+            }
+        }
+        return total;
+    }
+
+    private void copyTreeWithProgress(File from, File to, long[] done, long totalBytes,
+                                      java.util.concurrent.atomic.AtomicBoolean cancelled,
+                                      ArchiveEngine.ProgressListener progress) throws IOException {
+        if (cancelled.get()) {
+            throw new ArchiveEngine.ArchiveException("CANCELLED", "操作已取消");
+        }
+        if (from.isDirectory()) {
+            if (!to.exists() && !to.mkdirs()) {
+                throw new IOException("无法创建目录：" + from.getName());
+            }
+            File[] children = from.listFiles();
+            if (children != null) {
+                for (File child : children) {
+                    copyTreeWithProgress(child, new File(to, child.getName()), done, totalBytes, cancelled, progress);
+                }
+            }
+            return;
+        }
+        try (InputStream in = new FileInputStream(from); OutputStream out = new FileOutputStream(to)) {
+            byte[] buffer = new byte[32 * 1024];
+            long lastReport = 0;
+            int read;
+            while ((read = in.read(buffer)) != -1) {
+                if (cancelled.get()) {
+                    throw new ArchiveEngine.ArchiveException("CANCELLED", "操作已取消");
+                }
+                out.write(buffer, 0, read);
+                done[0] += read;
+                long now = System.currentTimeMillis();
+                if (progress != null && now - lastReport > 200) {
+                    lastReport = now;
+                    progress.onProgress("transfer", totalBytes > 0 ? (int) Math.min(100, done[0] * 100 / totalBytes) : 0,
+                        from.getName(), done[0], totalBytes);
+                }
+            }
+        }
+    }
+
+    @PluginMethod
+    public void shareFile(PluginCall call) {
+        try {
+            String scope = call.getString("scope", "workspace");
+            File file = resolveScope(scope, call.getString("path", ""), false);
+            if (!file.exists() || !file.isFile()) {
+                call.reject("只能分享存在的文件；文件夹请先打包为 ZIP");
+                return;
+            }
+            Uri uri = FileProvider.getUriForFile(
+                getContext(), getContext().getPackageName() + ".fileprovider", file);
+            Intent send = new Intent(Intent.ACTION_SEND);
+            send.setType(mimeType(file));
+            send.putExtra(Intent.EXTRA_STREAM, uri);
+            send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            getContext().startActivity(Intent.createChooser(send, "分享文件").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            JSObject result = new JSObject();
+            result.put("shared", true);
+            result.put("name", file.getName());
+            call.resolve(result);
+        } catch (ActivityNotFoundException error) {
+            call.reject("NO_APP_TO_OPEN_FILE");
+        } catch (Exception error) {
+            call.reject(error.getMessage() == null ? "无法分享文件" : error.getMessage());
+        }
+    }
+
+    @PluginMethod
+    public void importSafFiles(PluginCall call) {
+        String destDir = call.getString("destDir", "");
+        try {
+            File dest = resolve(destDir);
+            if (dest.exists() && !dest.isDirectory()) {
+                call.reject("导入目标不是目录");
+                return;
+            }
+        } catch (Exception error) {
+            call.reject(error.getMessage() == null ? "导入目录无效" : error.getMessage());
+            return;
+        }
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("*/*");
+        intent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        try {
+            startActivityForResult(call, intent, "onSafFilesSelected");
+        } catch (Exception error) {
+            call.reject("无法打开系统文件选择器：" + error.getMessage());
+        }
+    }
+
+    @ActivityCallback
+    protected void onSafFilesSelected(PluginCall call, ActivityResult result) {
+        if (result.getResultCode() != Activity.RESULT_OK || result.getData() == null) {
+            JSObject cancelled = new JSObject();
+            cancelled.put("cancelled", true);
+            call.resolve(cancelled);
+            return;
+        }
+        List<Uri> uris = new ArrayList<>();
+        Intent data = result.getData();
+        if (data.getClipData() != null) {
+            for (int i = 0; i < data.getClipData().getItemCount(); i++) {
+                uris.add(data.getClipData().getItemAt(i).getUri());
+            }
+        } else if (data.getData() != null) {
+            uris.add(data.getData());
+        }
+        if (uris.isEmpty()) {
+            JSObject cancelled = new JSObject();
+            cancelled.put("cancelled", true);
+            call.resolve(cancelled);
+            return;
+        }
+        String destDir = call.getString("destDir", "");
+        new Thread(() -> {
+            try {
+                File destRoot = resolve(destDir);
+                if (!destRoot.exists() && !destRoot.mkdirs()) {
+                    throw new IOException("无法创建导入目录");
+                }
+                JSONArray imported = new JSONArray();
+                for (Uri uri : uris) {
+                    imported.put(copySafUriToDir(uri, destRoot));
+                }
+                JSObject payload = new JSObject();
+                payload.put("cancelled", false);
+                payload.put("files", imported);
+                call.resolve(payload);
+            } catch (Exception error) {
+                call.reject(error.getMessage() == null ? "导入所选文件失败" : error.getMessage());
+            }
+        }, "saf-import").start();
+    }
+
+    private JSONObject copySafUriToDir(Uri uri, File destRoot) throws Exception {
+        String name = "imported-file";
+        try (android.database.Cursor cursor = getContext().getContentResolver()
+            .query(uri, new String[]{OpenableColumns.DISPLAY_NAME}, null, null, null)) {
+            if (cursor != null && cursor.moveToFirst()) {
+                String display = cursor.getString(0);
+                if (display != null && !display.trim().isEmpty()) {
+                    name = display.trim();
+                }
+            }
+        }
+        String clean = new File(name.replace('\\', '/')).getName();
+        if (clean.isEmpty() || clean.equals(".") || clean.equals("..")) {
+            clean = "imported-file";
+        }
+        File target = uniqueChild(destRoot, clean);
+        try (InputStream in = getContext().getContentResolver().openInputStream(uri);
+             OutputStream out = new FileOutputStream(target)) {
+            if (in == null) {
+                throw new IOException("无法读取所选文件：" + clean);
+            }
+            byte[] buffer = new byte[32 * 1024];
+            int read;
+            while ((read = in.read(buffer)) != -1) {
+                out.write(buffer, 0, read);
+            }
+        } catch (Exception error) {
+            target.delete();
+            throw error;
+        }
+        notifyMediaScanner(target);
+        JSONObject item = new JSONObject();
+        item.put("path", relativePath(target));
+        item.put("name", target.getName());
+        item.put("size", target.length());
+        return item;
+    }
+
+    private void notifyMediaScanner(File file) {
+        MediaScannerConnection.scanFile(getContext(), new String[]{file.getAbsolutePath()}, null, null);
+    }
+
+    private File uniqueChild(File dir, String name) {
+        File candidate = new File(dir, name);
+        int dot = name.lastIndexOf('.');
+        String base = dot > 0 ? name.substring(0, dot) : name;
+        String ext = dot > 0 ? name.substring(dot) : "";
+        int index = 1;
+        while (candidate.exists()) {
+            candidate = new File(dir, base + " (" + index + ")" + ext);
+            index += 1;
+        }
+        return candidate;
     }
 
     private String networkType() {

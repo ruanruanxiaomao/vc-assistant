@@ -153,6 +153,31 @@ export const rejectMountPath = (path: string, action: string) => {
   }
 }
 
+export const stringListArg = (value: unknown): string[] => {
+  if (Array.isArray(value)) {
+    return value.map((item) => String(item ?? '').trim()).filter(Boolean)
+  }
+  if (typeof value !== 'string' || !value.trim()) {
+    return []
+  }
+  const trimmed = value.trim()
+  if (trimmed.startsWith('[')) {
+    const parsed: unknown = JSON.parse(trimmed)
+    return Array.isArray(parsed) ? stringListArg(parsed) : []
+  }
+  return [trimmed]
+}
+
+/** 将原生密码类拒绝码转成模型可直接读到的结构化 JSON，避免笼统的插件异常文本。 */
+export const passwordErrorToJson = (error: unknown): string | null => {
+  const code = (error as { code?: unknown } | null)?.code
+  if (code === 'NEED_PASSWORD' || code === 'WRONG_PASSWORD') {
+    const message = error instanceof Error ? error.message : String(error)
+    return JSON.stringify({ ok: false, code, message })
+  }
+  return null
+}
+
 export const requireBoundMount = (context: AgentToolContext, mountId: string) => {
   if (!context.workspaceMountIds?.includes(mountId)) {
     throw new Error(

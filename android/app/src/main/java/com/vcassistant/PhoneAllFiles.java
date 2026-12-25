@@ -2,8 +2,6 @@ package com.vcassistant;
 
 import static com.vcassistant.PhoneFileTree.assertInsideRoot;
 import static com.vcassistant.PhoneFileTree.copyRecursive;
-import static com.vcassistant.PhoneFileTree.copyStream;
-import static com.vcassistant.PhoneFileTree.copyStreamLimited;
 import static com.vcassistant.PhoneFileTree.deleteRecursive;
 import static com.vcassistant.PhoneFileTree.isPathInsideRoot;
 import static com.vcassistant.PhoneFileTree.isSensitiveName;
@@ -19,11 +17,7 @@ import com.getcapacitor.PluginCall;
 import org.json.JSONArray;
 
 import java.io.File;
-import java.io.FileInputStream;
-import java.io.FileOutputStream;
 import java.io.IOException;
-import java.io.InputStream;
-import java.io.OutputStream;
 import java.io.RandomAccessFile;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
@@ -38,10 +32,6 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
-import java.util.zip.ZipEntry;
-import java.util.zip.ZipException;
-import java.util.zip.ZipInputStream;
-import java.util.zip.ZipOutputStream;
 
 /** 共享存储（MANAGE_EXTERNAL_STORAGE）读写、搜索、回收站与压缩实现。 */
 final class PhoneAllFiles {
@@ -49,8 +39,6 @@ final class PhoneAllFiles {
     private static final int MAX_INSPECT_ENTRIES = 20000;
     private static final int MAX_SEARCH_VISITED = 20000;
     private static final int MAX_SEARCH_RESULTS = 100;
-    private static final int MAX_ZIP_ENTRIES = 20000;
-    private static final long MAX_UNZIP_TOTAL_BYTES = 1024L * 1024 * 1024;
     private static final long MAX_SEARCH_CONTENT_BYTES = 512 * 1024;
     private static final String ALL_FILES_NOT_GRANTED = "ALL_FILES_ACCESS_NOT_GRANTED";
 
@@ -242,34 +230,6 @@ final class PhoneAllFiles {
             return null;
         }
     }
-
-    void zipRecursive(File root, File source, String entryName, ZipOutputStream out,
-                              int[] entries, long[] totalBytes) throws IOException {
-        entries[0] += 1;
-        if (entries[0] > MAX_ZIP_ENTRIES) {
-            throw new IOException("条目数超过上限 " + MAX_ZIP_ENTRIES);
-        }
-        if (source.isDirectory()) {
-            out.putNextEntry(new ZipEntry(entryName + "/"));
-            out.closeEntry();
-            File[] children = source.listFiles();
-            if (children != null) {
-                Arrays.sort(children, (a, b) -> a.getName().compareTo(b.getName()));
-                for (File child : children) {
-                    assertInsideRoot(root, child);
-                    zipRecursive(root, child, entryName + "/" + child.getName(), out, entries, totalBytes);
-                }
-            }
-        } else {
-            assertInsideRoot(root, source);
-            out.putNextEntry(new ZipEntry(entryName));
-            try (InputStream in = Files.newInputStream(source.toPath())) {
-                totalBytes[0] += copyStream(in, out);
-            }
-            out.closeEntry();
-        }
-    }
-
 
     void deleteQuietlyTree(File root, File target) {
         try {
@@ -606,112 +566,78 @@ final class PhoneAllFiles {
         return result;
     }
 
-    JSObject zipPhonePath(PluginCall call) throws Exception {
+    JSObject zipPhonePath(PluginCall call, ArchiveEngine.ProgressListener progress,
+                          java.util.concurrent.atomic.AtomicBoolean cancelled) throws Exception {
         File root = storageRoot();
-        File from = resolvePhonePath(call.getString("from", ""), false);
+        List<String> rawSources = ArchiveEngine.stringList(call.getArray("sources"));
+        String fromParam = call.getString("from", "");
+        if (rawSources.isEmpty() && fromParam != null && !fromParam.trim().isEmpty()) {
+            rawSources = new ArrayList<>();
+            rawSources.add(fromParam.trim());
+        }
+        if (rawSources.isEmpty()) {
+            throw new IOException("缺少打包源 from 或 sources");
+        }
         File to = resolvePhonePath(call.getString("to", ""), true);
-        if (!from.exists()) {
-            throw new IOException("源路径不存在");
+        List<File> sources = new ArrayList<>();
+        for (String path : rawSources) {
+            sources.add(resolvePhonePath(path, false));
         }
-        if (from.isDirectory() && isPathInsideRoot(from.getPath(), to.getPath())) {
-            throw new IOException("压缩包不能放在源目录内部");
-        }
-        if (to.exists()) {
-            throw new IOException("目标路径已存在");
-        }
-        File parent = to.getParentFile();
-        if (parent != null && !parent.exists() && !parent.mkdirs()) {
-            throw new IOException("无法创建目标父目录");
-        }
-        int[] entries = {0};
-        long[] totalBytes = {0};
-        try (ZipOutputStream out = new ZipOutputStream(new FileOutputStream(to))) {
-            zipRecursive(root, from, from.getName(), out, entries, totalBytes);
-        } catch (IOException zipError) {
-            WorkspaceFileStore.deleteQuietly(to);
-            throw zipError;
-        }
+        ArchiveEngine.ZipResult zipped = ArchiveEngine.zip(
+            sources, to, call.getString("password"), call.getInt("level"), progress, cancelled);
+        File first = sources.get(0);
         JSObject result = new JSObject();
-        result.put("from", relativeToRoot(root, from));
+        result.put("from", relativeToRoot(root, first));
         result.put("to", relativeToRoot(root, to));
-        result.put("isDirectory", from.isDirectory());
-        result.put("entryCount", entries[0]);
-        result.put("totalBytes", totalBytes[0]);
-        result.put("archiveBytes", to.length());
+        result.put("isDirectory", first.isDirectory());
+        JSONArray sourceArray = new JSONArray();
+        for (File source : sources) {
+            sourceArray.put(relativeToRoot(root, source));
+        }
+        result.put("sources", sourceArray);
+        result.put("entryCount", zipped.entryCount);
+        result.put("totalBytes", zipped.totalBytes);
+        result.put("archiveBytes", zipped.archiveBytes);
         return result;
     }
 
-    JSObject unzipPhonePath(PluginCall call) throws Exception {
+    JSObject unzipPhonePath(PluginCall call, ArchiveEngine.ProgressListener progress,
+                            java.util.concurrent.atomic.AtomicBoolean cancelled) throws Exception {
         File root = storageRoot();
         File from = resolvePhonePath(call.getString("from", ""), false);
         File to = resolvePhonePath(call.getString("to", ""), true);
-        if (!from.exists() || !from.isFile()) {
-            throw new IOException("压缩包不存在");
-        }
         if (to.exists()) {
             throw new IOException("目标路径已存在");
         }
-        // ZipInputStream 对非 zip 输入会静默返回空条目，先验 PK 签名再解压
-        byte[] signature = new byte[4];
-        int signatureBytes = 0;
-        try (InputStream in = Files.newInputStream(from.toPath())) {
-            int read;
-            while (signatureBytes < signature.length && (read = in.read(signature, signatureBytes, signature.length - signatureBytes)) >= 0) {
-                signatureBytes += read;
-            }
-        }
-        boolean zipSignature = signatureBytes == signature.length && signature[0] == 'P' && signature[1] == 'K'
-            && (signature[2] == 3 && signature[3] == 4
-                || signature[2] == 5 && signature[3] == 6
-                || signature[2] == 7 && signature[3] == 8);
-        if (!zipSignature) {
-            throw new IOException("不是有效的 zip 压缩包");
-        }
-        File parent = to.getParentFile();
-        if (parent != null && !parent.exists() && !parent.mkdirs()) {
-            throw new IOException("无法创建目标父目录");
-        }
-        if (!to.mkdirs() && !to.isDirectory()) {
-            throw new IOException("无法创建目标目录");
-        }
-        int entries = 0;
-        long totalBytes = 0;
-        try (ZipInputStream in = new ZipInputStream(new FileInputStream(from), WorkspaceFileStore.GB18030)) {
-            ZipEntry entry;
-            while ((entry = in.getNextEntry()) != null) {
-                entries += 1;
-                if (entries > MAX_ZIP_ENTRIES) {
-                    throw new IOException("压缩包条目数超过上限 " + MAX_ZIP_ENTRIES);
-                }
-                File target = new File(to, entry.getName()).getCanonicalFile();
-                if (!isPathInsideRoot(to.getPath(), target.getPath())) {
-                    throw new IOException("压缩包条目越界，已拒绝解压：" + entry.getName());
-                }
-                if (entry.isDirectory()) {
-                    target.mkdirs();
-                    continue;
-                }
-                File entryParent = target.getParentFile();
-                if (entryParent != null && !entryParent.exists()) {
-                    entryParent.mkdirs();
-                }
-                long remaining = MAX_UNZIP_TOTAL_BYTES - totalBytes;
-                try (OutputStream out = Files.newOutputStream(target.toPath())) {
-                    totalBytes += copyStreamLimited(in, out, remaining);
-                }
-            }
-        } catch (ZipException notZip) {
-            deleteQuietlyTree(root, to);
-            throw new IOException("不是有效的 zip 压缩包");
-        } catch (IOException unzipError) {
-            deleteQuietlyTree(root, to);
-            throw unzipError;
-        }
+        ArchiveEngine.UnzipOptions options = new ArchiveEngine.UnzipOptions();
+        options.entries = ArchiveEngine.stringList(call.getArray("entries"));
+        options.password = call.getString("password");
+        options.charset = call.getString("charset", "auto");
+        Boolean smartFolder = call.getBoolean("smartFolder", false);
+        options.smartFolder = smartFolder != null && smartFolder;
+        ArchiveEngine.UnzipResult unzipped = ArchiveEngine.unzip(from, to, options, progress, cancelled);
         JSObject result = new JSObject();
         result.put("from", relativeToRoot(root, from));
-        result.put("to", relativeToRoot(root, to));
-        result.put("entryCount", entries);
-        result.put("totalBytes", totalBytes);
+        result.put("to", relativeToRoot(root, unzipped.outputDir));
+        result.put("entryCount", unzipped.entryCount);
+        result.put("totalBytes", unzipped.totalBytes);
+        return result;
+    }
+
+    JSObject listPhoneArchive(PluginCall call) throws Exception {
+        File root = storageRoot();
+        File file = resolvePhonePath(call.getString("path", ""), false);
+        ArchiveEngine.ListResult listed = ArchiveEngine.list(
+            file, call.getString("password"), call.getString("charset", "auto"), call.getInt("maxEntries"));
+        JSObject result = new JSObject();
+        result.put("path", relativeToRoot(root, file));
+        result.put("encrypted", listed.encrypted);
+        result.put("totalEntries", listed.totalEntries);
+        result.put("returnedEntries", listed.entries.size());
+        result.put("truncated", listed.truncated);
+        result.put("archiveBytes", listed.archiveBytes);
+        result.put("uncompressedBytes", listed.uncompressedBytes);
+        result.put("entries", ArchiveEngine.entriesToJson(listed.entries));
         return result;
     }
 

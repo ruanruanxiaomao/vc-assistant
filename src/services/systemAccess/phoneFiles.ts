@@ -41,8 +41,29 @@ type FileAccessPlugin = {
   }): Promise<PhoneWriteResult>
   movePhonePath(options: { from: string; to: string }): Promise<{ from: string; to: string }>
   copyPhonePath(options: { from: string; to: string }): Promise<PhoneCopyResult>
-  zipPhonePath(options: { from: string; to: string }): Promise<PhoneZipResult>
-  unzipPhonePath(options: { from: string; to: string }): Promise<PhoneUnzipResult>
+  zipPhonePath(options: {
+    from?: string
+    sources?: string[]
+    to: string
+    password?: string
+    level?: number
+    opId?: string
+  }): Promise<PhoneZipResult>
+  unzipPhonePath(options: {
+    from: string
+    to: string
+    password?: string
+    charset?: string
+    entries?: string[]
+    smartFolder?: boolean
+    opId?: string
+  }): Promise<PhoneUnzipResult>
+  listPhoneArchive(options: {
+    path: string
+    password?: string
+    charset?: string
+    maxEntries?: number
+  }): Promise<PhoneArchiveListResult>
   deletePhonePath(options: { path: string }): Promise<PhoneDeleteResult>
   mkdirPhone(options: { path: string }): Promise<{ path: string }>
   inspectPhonePath(options: { path: string }): Promise<PhoneInspectResult>
@@ -85,6 +106,7 @@ export type PhoneZipResult = {
   entryCount: number
   totalBytes: number
   archiveBytes: number
+  opId?: string
 }
 
 export type PhoneUnzipResult = {
@@ -92,6 +114,24 @@ export type PhoneUnzipResult = {
   to: string
   entryCount: number
   totalBytes: number
+  opId?: string
+}
+
+export type PhoneArchiveListResult = {
+  path: string
+  encrypted: boolean
+  totalEntries: number
+  returnedEntries: number
+  truncated: boolean
+  archiveBytes: number
+  uncompressedBytes: number
+  entries: Array<{
+    path: string
+    size: number
+    compressedSize: number
+    isDirectory: boolean
+    encrypted: boolean
+  }>
 }
 
 export type PhoneWriteResult = {
@@ -332,11 +372,57 @@ export const movePhonePath = (from: string, to: string): Promise<{ from: string;
 export const copyPhonePath = (from: string, to: string): Promise<PhoneCopyResult> =>
   callPhone(() => FileAccess.copyPhonePath({ from, to }))
 
-export const zipPhonePath = (from: string, to: string): Promise<PhoneZipResult> =>
-  callPhone(() => FileAccess.zipPhonePath({ from, to }))
+export const zipPhonePath = (
+  from: string,
+  to: string,
+  options?: { sources?: string[]; password?: string; level?: number; opId?: string }
+): Promise<PhoneZipResult> =>
+  callPhone(() =>
+    FileAccess.zipPhonePath({
+      from: from || undefined,
+      sources: options?.sources?.length ? options.sources : undefined,
+      to,
+      password: options?.password || undefined,
+      level: options?.level,
+      opId: options?.opId,
+    })
+  )
 
-export const unzipPhonePath = (from: string, to: string): Promise<PhoneUnzipResult> =>
-  callPhone(() => FileAccess.unzipPhonePath({ from, to }))
+export const unzipPhonePath = (
+  from: string,
+  to: string,
+  options?: {
+    password?: string
+    charset?: string
+    entries?: string[]
+    smartFolder?: boolean
+    opId?: string
+  }
+): Promise<PhoneUnzipResult> =>
+  callPhone(() =>
+    FileAccess.unzipPhonePath({
+      from,
+      to,
+      password: options?.password || undefined,
+      charset: options?.charset || undefined,
+      entries: options?.entries?.length ? options.entries : undefined,
+      smartFolder: options?.smartFolder,
+      opId: options?.opId,
+    })
+  )
+
+export const listPhoneArchive = (
+  path: string,
+  options?: { password?: string; charset?: string; maxEntries?: number }
+): Promise<PhoneArchiveListResult> =>
+  callPhone(() =>
+    FileAccess.listPhoneArchive({
+      path,
+      password: options?.password || undefined,
+      charset: options?.charset || undefined,
+      maxEntries: options?.maxEntries,
+    })
+  )
 
 export const deletePhonePath = (path: string): Promise<PhoneDeleteResult> =>
   callPhone(() => FileAccess.deletePhonePath({ path }))
