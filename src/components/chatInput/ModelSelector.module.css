@@ -62,12 +62,9 @@
 
 .brandIcon {
   display: flex;
+  width: 22px;
+  height: 22px;
   flex-shrink: 0;
-
-  svg {
-    width: 22px;
-    height: 18px;
-  }
 }
 
 .chevron {

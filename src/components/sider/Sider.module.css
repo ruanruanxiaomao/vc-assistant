@@ -31,12 +31,9 @@
 
 .brandIcon {
   display: flex;
+  width: 30px;
+  height: 30px;
   flex-shrink: 0;
-
-  svg {
-    width: 30px;
-    height: 24px;
-  }
 }
 
 .brandText {

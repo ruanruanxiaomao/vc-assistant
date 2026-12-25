@@ -5,7 +5,7 @@ import {
   IconAppsOutline16,
   IconBookOutline16,
   IconChevronDownOutline14,
-  IconClawd64,
+  IconCat64,
   IconClockOutline16,
   IconFolderOutline16,
   IconGhostOutline16,
@@ -137,7 +137,7 @@ export const Sider = ({ mobile = false }: { mobile?: boolean }) => {
       <div className={styles.top}>
         <div className={styles.brand}>
           <span className={styles.brandIcon}>
-            <IconClawd64 />
+            <IconCat64 />
           </span>
           <span className={styles.brandText}>
             <span className={styles.appName}>{t('appName')}</span>

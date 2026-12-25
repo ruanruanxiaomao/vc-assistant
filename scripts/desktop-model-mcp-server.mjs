@@ -19,6 +19,7 @@
  *   MCP_HOST / MCP_PORT         默认 127.0.0.1:18766
  *   MCP_CHAT_TIMEOUT_MS         单次对话超时，默认 240000
  *   MCP_MODEL_NAME              模型显示兜底名，默认 hy4flash-free
+ *   MCP_TOKEN                   /mcp Bearer 令牌（不设置则随机生成并在启动时打印，填入手机端 MCP Token 栏）
  *   WB_GATEWAY_URL / WB_GATEWAY_PASSWORD / WB_DISCOVER  同 usb-agent-bridge.mjs
  *   OPENCODE_BASE_URL / OPENCODE_API_KEY  可选：覆盖本机 OpenCode 配置（Key 不打印不落盘）
  *   ADB_PATH                    显式指定 adb.exe
@@ -36,8 +37,10 @@ import {
 } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
+import { randomBytes } from 'node:crypto'
 import { createWorkbuddyGateway } from './workbuddy-gateway.mjs'
 import { startAdbReverseGuard } from './adb-reverse.mjs'
+import { evaluateHttpAccess } from './loopback-auth.mjs'
 
 const HOST = process.env.MCP_HOST || '127.0.0.1'
 const PORT = Number(process.env.MCP_PORT || 18766)
@@ -65,16 +68,13 @@ const logWarn = (...args) => log(`${c.yellow}!${c.reset}`, ...args)
 const logError = (...args) =>
   console.error(`${c.dim}${timestamp()}${c.reset} ${c.red}✗${c.reset}`, ...args)
 
-const corsHeaders = {
-  'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Methods': 'POST, GET, OPTIONS',
-  'Access-Control-Allow-Headers': 'Content-Type, Authorization, Mcp-Session-Id, Accept',
-}
+const TOKEN = (process.env.MCP_TOKEN || '').trim() || randomBytes(24).toString('hex')
+const CORS_ALLOW_HEADERS = 'Content-Type, Authorization, Mcp-Session-Id, Accept'
 
-const sendJson = (res, status, payload) => {
+const sendJson = (res, status, payload, cors = {}) => {
   const body = JSON.stringify(payload)
   res.writeHead(status, {
-    ...corsHeaders,
+    ...cors,
     'Content-Type': 'application/json; charset=utf-8',
     'Content-Length': Buffer.byteLength(body),
   })
@@ -462,13 +462,24 @@ const handleRpcMessage = async (message) => {
 }
 
 const server = http.createServer(async (req, res) => {
-  if (req.method === 'OPTIONS') {
-    res.writeHead(204, corsHeaders)
+  const url = new URL(req.url || '/', `http://${HOST}:${PORT}`)
+  const access = evaluateHttpAccess(req, {
+    token: TOKEN,
+    allowHeaders: CORS_ALLOW_HEADERS,
+    authRequired: url.pathname === '/mcp',
+  })
+  if (!access.ok) {
+    const extra = access.status === 401 ? { 'WWW-Authenticate': 'Bearer' } : {}
+    res.writeHead(access.status, { ...access.cors, ...extra })
+    res.end(access.error || '')
+    return
+  }
+  const cors = access.cors
+  if (access.preflight) {
+    res.writeHead(204, cors)
     res.end()
     return
   }
-
-  const url = new URL(req.url || '/', `http://${HOST}:${PORT}`)
 
   if (req.method === 'GET' && (url.pathname === '/' || url.pathname === '/healthz')) {
     const cachedGateway = workbuddy.getCached()
@@ -484,16 +495,16 @@ const server = http.createServer(async (req, res) => {
       gateway: cachedGateway ? { base: cachedGateway.base, pid: cachedGateway.pid ?? null } : null,
       opencode: opencode ? { configured: true, models: opencodeModels } : { configured: false },
       discovery: WB_DISCOVER_ENABLED,
-    })
+    }, cors)
     return
   }
 
   if (url.pathname !== '/mcp') {
-    sendJson(res, 404, { error: 'not_found', hint: 'MCP endpoint is POST /mcp' })
+    sendJson(res, 404, { error: 'not_found', hint: 'MCP endpoint is POST /mcp' }, cors)
     return
   }
   if (req.method !== 'POST') {
-    res.writeHead(405, { ...corsHeaders, Allow: 'POST, OPTIONS' })
+    res.writeHead(405, { ...cors, Allow: 'POST, OPTIONS' })
     res.end()
     return
   }
@@ -502,14 +513,14 @@ const server = http.createServer(async (req, res) => {
   try {
     raw = await readBody(req)
   } catch (error) {
-    sendJson(res, error.status || 400, rpcError(null, -32700, error.message || '读取请求失败'))
+    sendJson(res, error.status || 400, rpcError(null, -32700, error.message || '读取请求失败'), cors)
     return
   }
   let payload
   try {
     payload = JSON.parse(raw || '{}')
   } catch {
-    sendJson(res, 400, rpcError(null, -32700, 'Parse error'))
+    sendJson(res, 400, rpcError(null, -32700, 'Parse error'), cors)
     return
   }
 
@@ -520,21 +531,21 @@ const server = http.createServer(async (req, res) => {
       if (response) responses.push(response)
     }
     if (responses.length === 0) {
-      res.writeHead(202, corsHeaders)
+      res.writeHead(202, cors)
       res.end()
     } else {
-      sendJson(res, 200, responses)
+      sendJson(res, 200, responses, cors)
     }
     return
   }
 
   const response = await handleRpcMessage(payload)
   if (!response) {
-    res.writeHead(202, corsHeaders)
+    res.writeHead(202, cors)
     res.end()
     return
   }
-  sendJson(res, 200, response)
+  sendJson(res, 200, response, cors)
 })
 
 // 对话型请求可能持续数分钟；Node 默认 5 分钟 requestTimeout 由共享网关客户端自身超时约束。
@@ -551,6 +562,9 @@ server.listen(PORT, HOST, () => {
   log(
     `  MCP 端点   : ${c.cyan}http://127.0.0.1:${PORT}/mcp${c.reset}（手机端设置 → MCP 工具里添加）`
   )
+  log(`  接口令牌   : ${c.yellow}${TOKEN}${c.reset}`)
+  log('  鉴权说明   : /mcp 已要求 Bearer Token，请把上方令牌填入手机端 MCP 设置的 Token 栏')
+  log('               （可用环境变量 MCP_TOKEN 固定令牌；令牌仅打印到本机终端，不写日志文件）')
   log('  工具       : list_models（可用模型）、chat（对话，整段返回）')
   log(`  adb        : ${adbGuard.adbPath}`)
   log('')

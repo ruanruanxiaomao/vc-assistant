@@ -37,9 +37,10 @@ public class ShellAccessPlugin extends Plugin {
     private static final int MAX_TIMEOUT_MS = 60_000;
 
     private static final Pattern SAFE_ARG = Pattern.compile("[A-Za-z0-9_@%+=:,./-]+");
+    /** 不放行 cmd/service/wm 等多路复用入口，避免绕过下方各原生子命令限制。 */
     private static final Set<String> ALLOWED_BINARIES = new HashSet<>(Arrays.asList(
-        "am", "pm", "dumpsys", "cmd", "appops", "settings", "getprop", "ps",
-        "input", "screencap", "wm", "uiautomator", "logcat", "service"));
+        "am", "pm", "dumpsys", "appops", "settings", "getprop", "ps",
+        "input", "screencap", "uiautomator", "logcat"));
     private static final Set<String> PROTECTED_SETTINGS_KEYS = new HashSet<>(Arrays.asList(
         "adb_enabled", "adb_wifi_enabled", "development_settings_enabled", "install_non_market_apps",
         "enabled_accessibility_services", "accessibility_enabled", "enabled_notification_listeners",
@@ -56,30 +57,59 @@ public class ShellAccessPlugin extends Plugin {
 
     private IShellService shellService;
     private PluginCall pendingPermissionCall;
-    private PluginCall pendingExecCall;
-    private String[] pendingArgv;
-    private int pendingTimeoutMs;
+    private final java.util.concurrent.ConcurrentLinkedQueue<PendingExec<PluginCall>> pendingExecs =
+        new java.util.concurrent.ConcurrentLinkedQueue<>();
+    private final java.util.concurrent.atomic.AtomicBoolean bindingUserService =
+        new java.util.concurrent.atomic.AtomicBoolean(false);
     private boolean permissionListenerRegistered;
+    private Shizuku.UserServiceArgs cachedServiceArgs;
 
-    private final Shizuku.UserServiceArgs serviceArgs = new Shizuku.UserServiceArgs(
-        new ComponentName("com.vcassistant", ShellUserService.class.getName()))
-        .daemon(false)
-        .processNameSuffix("shell")
-        .debuggable(true)
-        .version(SERVICE_VERSION);
+    /** 仅 debug 构建的 App 允许调试其 Shizuku 用户服务进程，release 包不暴露调试口。 */
+    static boolean isDebuggableFlags(int flags) {
+        return (flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0;
+    }
+
+    private Shizuku.UserServiceArgs serviceArgs() {
+        if (cachedServiceArgs == null) {
+            int flags = getContext().getApplicationInfo().flags;
+            cachedServiceArgs = new Shizuku.UserServiceArgs(
+                new ComponentName("com.vcassistant", ShellUserService.class.getName()))
+                .daemon(false)
+                .processNameSuffix("shell")
+                .debuggable(isDebuggableFlags(flags))
+                .version(SERVICE_VERSION);
+        }
+        return cachedServiceArgs;
+    }
+
+    static final class PendingExec<T> {
+        final T call;
+        final String[] argv;
+        final int timeoutMs;
+
+        PendingExec(T call, String[] argv, int timeoutMs) {
+            this.call = call;
+            this.argv = argv;
+            this.timeoutMs = timeoutMs;
+        }
+    }
+
+    /** 按入队顺序取空队列并逐条交给 runner，保证冷绑定期间排队的调用一个不落。 */
+    static <T> void drainPendingQueue(java.util.Queue<PendingExec<T>> queue,
+                                      java.util.function.Consumer<PendingExec<T>> runner) {
+        PendingExec<T> item;
+        while ((item = queue.poll()) != null) {
+            runner.accept(item);
+        }
+    }
 
     private final ServiceConnection serviceConnection = new ServiceConnection() {
         @Override
         public void onServiceConnected(ComponentName name, IBinder binder) {
             shellService = IShellService.Stub.asInterface(binder);
-            PluginCall call = pendingExecCall;
-            String[] argv = pendingArgv;
-            int timeoutMs = pendingTimeoutMs;
-            pendingExecCall = null;
-            pendingArgv = null;
-            if (call != null && argv != null) {
-                runExec(call, argv, timeoutMs);
-            }
+            bindingUserService.set(false);
+            new Thread(() -> drainPendingQueue(pendingExecs,
+                item -> executeCall(item.call, item.argv, item.timeoutMs)), "shell-exec-drain").start();
         }
 
         @Override
@@ -172,45 +202,55 @@ public class ShellAccessPlugin extends Plugin {
             runExec(call, argv, timeoutMs);
             return;
         }
-        pendingExecCall = call;
-        pendingArgv = argv;
-        pendingTimeoutMs = timeoutMs;
+        pendingExecs.offer(new PendingExec<>(call, argv, timeoutMs));
+        if (!bindingUserService.compareAndSet(false, true)) {
+            return;
+        }
         try {
-            Shizuku.bindUserService(serviceArgs, serviceConnection);
+            Shizuku.bindUserService(serviceArgs(), serviceConnection);
         } catch (Throwable error) {
-            pendingExecCall = null;
-            pendingArgv = null;
-            call.reject("无法连接 Shizuku 服务，请确认 Shizuku 正在运行后再试。");
+            bindingUserService.set(false);
+            drainPendingQueue(pendingExecs,
+                item -> item.call.reject("无法连接 Shizuku 服务，请确认 Shizuku 正在运行后再试。"));
         }
     }
 
     private void runExec(PluginCall call, String[] argv, int timeoutMs) {
-        new Thread(() -> {
-            try {
-                String json = shellService.exec(argv, timeoutMs);
-                JSONObject parsed = new JSONObject(json);
-                JSObject result = new JSObject();
-                result.put("exitCode", parsed.optInt("exitCode", -1));
-                result.put("timedOut", parsed.optBoolean("timedOut", false));
-                result.put("truncated", parsed.optBoolean("truncated", false));
-                result.put("output", parsed.optString("output", ""));
-                call.resolve(result);
-            } catch (Exception error) {
-                call.reject("命令执行失败：" + String.valueOf(error.getMessage()));
-            }
-        }, "shell-exec").start();
+        new Thread(() -> executeCall(call, argv, timeoutMs), "shell-exec").start();
+    }
+
+    private void executeCall(PluginCall call, String[] argv, int timeoutMs) {
+        IShellService service = shellService;
+        if (service == null) {
+            call.reject("命令执行失败：Shizuku 服务尚未连接或已断开。");
+            return;
+        }
+        try {
+            String json = service.exec(argv, timeoutMs);
+            JSONObject parsed = new JSONObject(json);
+            JSObject result = new JSObject();
+            result.put("exitCode", parsed.optInt("exitCode", -1));
+            result.put("timedOut", parsed.optBoolean("timedOut", false));
+            result.put("truncated", parsed.optBoolean("truncated", false));
+            result.put("output", parsed.optString("output", ""));
+            call.resolve(result);
+        } catch (Exception error) {
+            call.reject("命令执行失败：" + String.valueOf(error.getMessage()));
+        }
     }
 
     @Override
     protected void handleOnDestroy() {
-        if (shellService != null) {
+        bindingUserService.set(false);
+        drainPendingQueue(pendingExecs, item -> item.call.reject("Shell 插件已销毁。"));
+        if (cachedServiceArgs != null) {
             try {
-                Shizuku.unbindUserService(serviceArgs, serviceConnection, true);
+                Shizuku.unbindUserService(cachedServiceArgs, serviceConnection, true);
             } catch (Throwable ignored) {
                 // 服务进程随应用退出回收，解绑失败不阻断销毁
             }
-            shellService = null;
         }
+        shellService = null;
         super.handleOnDestroy();
     }
 
@@ -267,21 +307,9 @@ public class ShellAccessPlugin extends Plugin {
                 return "参数包含不允许的字符（不支持引号、管道、重定向、通配符等 shell 语法）：" + arg;
             }
         }
-        if (binary.equals("settings") && argv.length > 1
-            && (argv[1].equals("put") || argv[1].equals("delete"))) {
-            for (int i = 2; i < argv.length; i += 1) {
-                if (PROTECTED_SETTINGS_KEYS.contains(argv[i])) {
-                    return "禁止修改受保护的系统设置：" + argv[i];
-                }
-            }
-            if (argv.length < 4 || !argv[2].equals("system")
-                || !ALLOWED_SETTINGS_WRITE_KEYS.contains(argv[3])) {
-                return "settings put/delete 仅允许修改少量无害的 system 显示设置";
-            }
-        }
-        if (binary.equals("pm")
-            && (argv.length < 2 || !ALLOWED_PM_SUBCOMMANDS.contains(argv[1]))) {
-            return "pm 只允许只读查询子命令（list/path/dump 等）";
+        String subDenied = validateSubcommands(binary, argv);
+        if (subDenied != null) {
+            return subDenied;
         }
         for (String arg : argv) {
             if (arg.contains("DevelopmentSettings") || arg.contains("AdbWirelessDialog")) {
@@ -289,5 +317,53 @@ public class ShellAccessPlugin extends Plugin {
             }
         }
         return null;
+    }
+
+    /** 「命令 + 子命令」白名单：写操作默认拒绝，仅放行明确需要的只读查询或单个子命令。 */
+    private static String validateSubcommands(String binary, String[] argv) {
+        if (binary.equals("settings")) {
+            if (argv.length < 2) {
+                return "settings 缺少子命令";
+            }
+            if (!argv[1].equals("put") && !argv[1].equals("delete")) {
+                return "get".equals(argv[1]) || "list".equals(argv[1]) ? null : "settings 仅允许 get/list 或受限 put/delete";
+            }
+            for (int i = 2; i < argv.length; i += 1) {
+                if (PROTECTED_SETTINGS_KEYS.contains(argv[i])) {
+                    return "禁止修改受保护的系统设置：" + argv[i];
+                }
+            }
+            return argv.length >= 4 && argv[2].equals("system") && ALLOWED_SETTINGS_WRITE_KEYS.contains(argv[3])
+                ? null : "settings put/delete 仅允许修改少量无害的 system 显示设置";
+        }
+        if (binary.equals("logcat")) {
+            for (String arg : argv) {
+                if ("-c".equals(arg) || "--clear".equals(arg)) {
+                    return "logcat 不允许清空日志";
+                }
+            }
+            return null;
+        }
+        String allowed;
+        if (binary.equals("pm")) allowed = "pm";
+        else if (binary.equals("am")) allowed = "am";
+        else if (binary.equals("appops")) allowed = "appops";
+        else if (binary.equals("input")) allowed = "input";
+        else if (binary.equals("uiautomator")) allowed = "uiautomator";
+        else return null;
+        return isSubcommandAllowed(allowed, argv.length < 2 ? "" : argv[1])
+            ? null : allowed + " 子命令不在允许列表内：" + (argv.length < 2 ? "(空)" : argv[1]);
+    }
+
+    private static boolean isSubcommandAllowed(String binary, String sub) {
+        switch (binary) {
+            case "pm": return ALLOWED_PM_SUBCOMMANDS.contains(sub);
+            case "am": return "start".equals(sub);
+            case "appops": return "get".equals(sub) || "query-op".equals(sub);
+            case "input": return "text".equals(sub) || "tap".equals(sub) || "swipe".equals(sub)
+                || "keyevent".equals(sub) || "scroll".equals(sub);
+            case "uiautomator": return "dump".equals(sub);
+            default: return false;
+        }
     }
 }

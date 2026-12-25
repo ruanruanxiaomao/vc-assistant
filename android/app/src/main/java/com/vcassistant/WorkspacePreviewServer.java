@@ -5,9 +5,10 @@ import fi.iki.elonen.NanoHTTPD;
 import org.json.JSONObject;
 
 import java.io.File;
+import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.UUID;
-import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * 工作区预览服务（独立端口、只读）。
@@ -21,7 +22,13 @@ public class WorkspacePreviewServer extends NanoHTTPD {
     public static final int PORT = 18346;
     private static final long MAX_BYTES = 32L * 1024 * 1024;
     private static final int MAX_REGISTERED_FILES = 64;
-    private static final Map<String, File> PREVIEW_FILES = new ConcurrentHashMap<>();
+    static final Map<String, File> PREVIEW_FILES = Collections.synchronizedMap(
+            new LinkedHashMap<String, File>(MAX_REGISTERED_FILES, 0.75f, true) {
+                @Override
+                protected boolean removeEldestEntry(Map.Entry<String, File> eldest) {
+                    return size() > MAX_REGISTERED_FILES;
+                }
+            });
 
     public WorkspacePreviewServer() {
         super("127.0.0.1", PORT);
@@ -29,9 +36,6 @@ public class WorkspacePreviewServer extends NanoHTTPD {
 
     /** 注册一个只读预览文件并返回不可猜测的令牌；注册前由 JS 侧完成路径权限校验。 */
     static String registerFile(File file) {
-        if (PREVIEW_FILES.size() >= MAX_REGISTERED_FILES) {
-            PREVIEW_FILES.clear();
-        }
         String token = UUID.randomUUID().toString();
         PREVIEW_FILES.put(token, file.getAbsoluteFile());
         return token;
@@ -71,6 +75,7 @@ public class WorkspacePreviewServer extends NanoHTTPD {
                     new java.io.FileInputStream(file),
                     file.length());
             response.addHeader("Cache-Control", "no-store");
+            response.addHeader("X-Content-Type-Options", "nosniff");
             return response;
         } catch (Exception failure) {
             return error(Response.Status.INTERNAL_ERROR, "无法读取文件: " + failure.getMessage());

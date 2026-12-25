@@ -112,7 +112,14 @@ export const startLocalAiServer = async (): Promise<void> => {
   await LocalAiServer.start({ port: CONNECTOR_PORT })
   if (!started) {
     started = true
-    useSettings.subscribe(() => {
+    useSettings.subscribe((state, prev) => {
+      if (
+        state.apiBaseUrl === prev.apiBaseUrl &&
+        state.apiKey === prev.apiKey &&
+        state.apiModel === prev.apiModel
+      ) {
+        return
+      }
       void pushConfig().catch(() => {
         // 配置推送失败不阻塞界面。
       })

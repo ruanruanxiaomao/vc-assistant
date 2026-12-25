@@ -57,9 +57,9 @@
   border-radius: 0;
   background: transparent;
 
-  svg {
-    width: 24px;
-    height: 20px;
+  > span {
+    width: 28px;
+    height: 28px;
   }
 }
 

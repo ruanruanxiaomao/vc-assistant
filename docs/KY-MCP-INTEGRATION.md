@@ -4,11 +4,11 @@
 
 ## 连接信息
 
-- 端点：`http://127.0.0.1:18343/mcp`（仅回环，同设备其它进程可达；无 token 鉴权，与现有 `/v1/chat/completions`、`/ky/inbox` 同级信任；服务端会校验回环 Host、拒绝非白名单 Origin，并要求 POST 使用 `application/json`）
+- 端点：`http://127.0.0.1:18343/mcp`（仅回环；所有业务接口 `/mcp`、`/v1/*`、`/ky/*`、`/health` 均要求 Bearer Token 鉴权，无/错 Token 返回 401；KY 通过 `content://com.vcassistant.bridgeauth` 的 `getToken` 获取本进程随机 Token，Provider 仅放行 `com.kaoyan.vocab` 调用方，其它包返回 SecurityException；KY 侧声明了 `com.vcassistant` 包可见性）
 - 传输：Streamable HTTP，无状态。每次请求一个 JSON-RPC 2.0 POST；响应可为普通 JSON 或 SSE（KY 客户端两种都要能解析；VC 服务端返回普通 JSON）
 - 协议版本：`2025-03-26`（initialize 时回显客户端请求版本）
 - 会话：服务端无状态，不下发 `Mcp-Session-Id`；客户端发不发会话头都可以
-- 头部：POST 必须使用 `Content-Type: application/json; charset=utf-8`（可省略 charset，服务端按 UTF-8 解码；`text/plain` 等非 JSON 类型会被拒绝），`Accept: application/json, text/event-stream`；跨域请求只放行回环来源（`localhost` / `127.0.0.1` / `::1` 的任意端口，排除预览端口 18346）并回显该 Origin，非白名单 Origin 直接返回 403；Host 头必须是回环地址；无 Origin 的原生客户端不受影响。收件箱、导入队列与文件令牌均落盘持久化（`files/ky_bridge_store.json`）；文件下载链接 24 小时有效、可重复下载，对应条目 ACK 或清空收件箱后失效。
+- 头部：所有非 OPTIONS 请求须带 `Authorization: Bearer <token>`；POST 必须使用 `Content-Type: application/json; charset=utf-8`（可省略 charset，服务端按 UTF-8 解码；`text/plain` 等非 JSON 类型会被拒绝），`Accept: application/json, text/event-stream`；跨域 Origin 严格白名单（`https://localhost`、`http://localhost`、`http://127.0.0.1:18344`、`http://localhost:18344`），非白名单 Origin 即使带 Token 也返回 403，白名单内回显该 Origin；Host 头必须是回环地址。收件箱、导入队列与文件令牌均落盘持久化（`files/ky_bridge_store.json`）；文件下载链接 24 小时有效、可重复下载，对应条目 ACK 或清空收件箱后失效。
 
 ## 握手流程（KY 客户端必须按序）
 

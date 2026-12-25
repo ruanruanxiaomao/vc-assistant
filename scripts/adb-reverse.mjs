@@ -44,14 +44,19 @@ const execFileAsync = (file, args) =>
  * @param {(...args: unknown[]) => void} options.logOk
  * @param {(...args: unknown[]) => void} options.logWarn
  * @param {number} [options.intervalMs]
+ * @param {boolean} [options.enabled] 传 false（或环境变量 ADB_REVERSE=0）时仅提供空实现，不调用 adb
  */
 export const startAdbReverseGuard = ({
   port,
   logOk,
   logWarn,
   intervalMs = DEFAULT_INTERVAL_MS,
+  enabled = process.env.ADB_REVERSE !== '0',
 }) => {
   const adbPath = resolveAdbPath()
+  if (!enabled) {
+    return { adbPath, ensureReverse: async () => {}, stop: () => {} }
+  }
   const state = { available: null, signature: '' }
 
   const listAdbDevices = async () => {

@@ -4,16 +4,11 @@
   left: 50%;
   z-index: 2500;
   width: 84px;
-  height: 70px;
+  height: 84px;
   pointer-events: none;
   filter: drop-shadow(0 16px 18px rgba(111, 55, 28, 0.22));
   transform: translate(-50%, -50%) scale(1);
   transform-origin: center;
-}
-
-.courier svg {
-  width: 84px;
-  height: 70px;
 }
 
 .traveling {

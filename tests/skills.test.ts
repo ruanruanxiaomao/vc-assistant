@@ -182,3 +182,23 @@ test('ensureBuiltinSkills installs references and only cleans deprecated builtin
     'academic-paper-workflow',
   ])
 })
+
+test('内置技能默认不常驻正文且常驻元数据有预算上限', () => {
+  assert.equal(AUTOLOAD_BUILTIN_SKILLS.size, 0, '默认不应有 autoload 常驻技能正文')
+  const totalDescChars = BUILTIN_SKILLS.reduce(
+    (sum, skill) => sum + skill.name.length + skill.description.length,
+    0
+  )
+  assert.ok(totalDescChars <= 2_000, `常驻技能元数据超出预算: ${totalDescChars} > 2000`)
+  for (const skill of BUILTIN_SKILLS) {
+    assert.ok(
+      skill.description.length <= 300,
+      `${skill.name} 描述过长: ${skill.description.length}`
+    )
+    assert.ok(!skill.name.includes('connector'), `不应再有连接器同名技能: ${skill.name}`)
+    assert.ok(
+      !skill.description.includes('ky_next_deliver') && !skill.description.includes('ky_next_push'),
+      `${skill.name} 描述残留不存在的旧工具名`
+    )
+  }
+})

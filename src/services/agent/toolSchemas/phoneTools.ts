@@ -17,8 +17,7 @@ export const phoneTools: AgentToolDefinition[] = [
       },
       offset: {
         type: 'integer',
-        description:
-          'Character offset for the next chunk; use nextOffset from the previous result',
+        description: 'Character offset for the next chunk; use nextOffset from the previous result',
         minimum: 0,
       },
     },
@@ -188,7 +187,8 @@ export const phoneTools: AgentToolDefinition[] = [
       },
       smartFolder: {
         type: 'boolean',
-        description: 'Unwrap single top-level folder or wrap loose files (default false for explicit target dir)',
+        description:
+          'Unwrap single top-level folder or wrap loose files (default false for explicit target dir)',
       },
     },
     ['from', 'to']
@@ -197,7 +197,10 @@ export const phoneTools: AgentToolDefinition[] = [
     'phone_list_archive',
     'Preview entries of a ZIP, 7z, TAR, TAR.GZ, TAR.XZ or GZ archive in shared storage before extracting (requires all-files access). Read-only: returns entry paths, sizes, directory and encryption flags without extracting.',
     {
-      path: { type: 'string', description: 'Existing archive path (.zip/.7z/.tar.gz/.tgz/.tar.xz/.tar/.gz)' },
+      path: {
+        type: 'string',
+        description: 'Existing archive path (.zip/.7z/.tar.gz/.tgz/.tar.xz/.tar/.gz)',
+      },
       password: {
         type: 'string',
         description: 'Optional password if encrypted headers need a password to list',
@@ -218,7 +221,7 @@ export const phoneTools: AgentToolDefinition[] = [
   ),
   defineTool(
     'run_shell_command',
-    'Run one allowlisted system command on the device through Shizuku (requires the user to have enabled system commands and granted Shizuku). Simple space-separated command only: no quotes, pipes, redirects, wildcards or chaining. The user confirms every command before it runs, and every execution is written to a local audit log. Allowed binaries: am, pm (safe query subcommands only; no install/grant/revoke/uninstall/clear), dumpsys, cmd, appops, settings (get always; put/delete only harmless system display keys such as screen_brightness), getprop, ps, input, screencap, wm, uiautomator, logcat, service. sh/su/rm/cp/mv/dd and anything else is rejected — use the phone file tools for file operations.',
+    'Run one allowlisted system command on the device through Shizuku (requires the user to have enabled system commands and granted Shizuku). Simple space-separated command only: no quotes, pipes, redirects, wildcards or chaining. The user confirms every command before it runs, and every execution is written to a local audit log. Allowed binaries: am (start only), pm (safe query subcommands only; no install/grant/revoke/uninstall/clear), dumpsys, appops (get/query-op only), settings (get/list always; put/delete only harmless system display keys such as screen_brightness), getprop, ps, input (text/tap/swipe/keyevent/scroll), screencap, uiautomator (dump only), logcat (read only, no -c). Multiplexer commands cmd/service/wm are not allowed. sh/su/rm/cp/mv/dd and anything else is rejected — use the phone file tools for file operations.',
     {
       command: {
         type: 'string',

@@ -4,7 +4,7 @@ import { useIsMobile } from '../../app/viewport.js'
 import { memo, useMemo } from 'react'
 import { Capacitor } from '@capacitor/core'
 import {
-  IconClawdAnimated64,
+  IconCatAnimated64,
   IconDownloadOutline16,
   IconRefreshOutline16,
   IconSendOutline16,
@@ -176,7 +176,7 @@ export const AssistantMessage = memo(function AssistantMessage({
           </span>
         ) : (
           <span className={styles.avatar}>
-            <IconClawdAnimated64 mode={clawdMode} />
+            <IconCatAnimated64 mode={clawdMode} />
           </span>
         )}
       </div>

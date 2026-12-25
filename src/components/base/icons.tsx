@@ -1,4 +1,10 @@
 import { useId, type SVGProps } from 'react'
+import idleStrip from '../../assets/mascot/strip6_idle.png'
+import thinkingStrip from '../../assets/mascot/strip6_thinking.png'
+import writingStrip from '../../assets/mascot/strip6_writing.png'
+import speakingStrip from '../../assets/mascot/strip6_speaking.png'
+import celebratingStrip from '../../assets/mascot/strip6_celebrating.png'
+import type { ClawdMode } from './clawdState.js'
 
 type IconPathData = Omit<SVGProps<SVGPathElement>, 'key'> & { d: string }
 
@@ -367,281 +373,40 @@ export const IconPalette16 = makePathIcon(16, 16, '0 0 16 16', [
   },
 ])
 
-/** Claude 欢迎页的 3D Clawd 吉祥物。 */
-export const IconClawd64 = ({
-  jumping = false,
-  walking = false,
-}: {
-  jumping?: boolean
-  walking?: boolean
-}) => {
-  const uid = useId().replace(/:/g, '')
-  return (
-    <svg
-      width={64}
-      height={54}
-      viewBox="0 0 96 76"
-      fill="none"
-      xmlns="http://www.w3.org/2000/svg"
-      aria-hidden="true"
-      className={jumping ? 'clawd-jump' : walking ? 'clawd-walking' : 'clawd-idle'}
-    >
-      <defs>
-        <linearGradient
-          id={`clawdFace_${uid}`}
-          x1="20"
-          y1="12"
-          x2="76"
-          y2="64"
-          gradientUnits="userSpaceOnUse"
-        >
-          <stop offset="0%" stopColor="#EB7A56" />
-          <stop offset="55%" stopColor="#D95B38" />
-          <stop offset="100%" stopColor="#BE4625" />
-        </linearGradient>
-        <linearGradient
-          id={`clawdBevel_${uid}`}
-          x1="18"
-          y1="12"
-          x2="18"
-          y2="20"
-          gradientUnits="userSpaceOnUse"
-        >
-          <stop offset="0%" stopColor="#F69B7C" stopOpacity="0.9" />
-          <stop offset="100%" stopColor="#EB7A56" stopOpacity="0" />
-        </linearGradient>
-        <filter id={`clawdDrop_${uid}`} x="-15%" y="-15%" width="130%" height="140%">
-          <feDropShadow dx="0" dy="5" stdDeviation="4" floodColor="#5C1D0C" floodOpacity="0.32" />
-        </filter>
-      </defs>
-      <g filter={`url(#clawdDrop_${uid})`}>
-        <path
-          d="M18 16H78V31H90V43H78V53H72V67H61V53H53.5V67H42.5V53H35V67H24V53H18V43H6V31H18V16Z"
-          fill="#9A361B"
-        />
-        <path
-          d="M18 13H78V50H72V64H61V50H53.5V64H42.5V50H35V64H24V50H18V13Z"
-          fill={`url(#clawdFace_${uid})`}
-        />
-        <g className="clawd-claw-l">
-          <rect x="6" y="30" width="13" height="11.5" rx="1" fill="#9A361B" />
-          <rect x="6" y="28" width="13" height="11.5" rx="1" fill={`url(#clawdFace_${uid})`} />
-          <rect x="6.5" y="28.4" width="12" height="1.5" fill="#F69B7C" opacity="0.75" />
-        </g>
-        <g className="clawd-claw-r">
-          <rect x="77" y="30" width="13" height="11.5" rx="1" fill="#9A361B" />
-          <rect x="77" y="28" width="13" height="11.5" rx="1" fill={`url(#clawdFace_${uid})`} />
-          <rect x="77.5" y="28.4" width="12" height="1.5" fill="#F69B7C" opacity="0.75" />
-        </g>
-        <rect x="18.5" y="13.5" width="59" height="2.2" rx="0.8" fill={`url(#clawdBevel_${uid})`} />
-        <rect x="18.5" y="13.5" width="1.6" height="36" fill="#F49474" opacity="0.45" />
-        <g className="clawd-eyes">
-          <rect x="27" y="21" width="7.5" height="7.5" rx="0.8" fill="#1E1817" />
-          <rect x="61.5" y="21" width="7.5" height="7.5" rx="0.8" fill="#1E1817" />
-        </g>
-      </g>
-    </svg>
-  )
+const CAT_STRIPS: Record<ClawdMode, string> = {
+  idle: idleStrip,
+  thinking: thinkingStrip,
+  writing: writingStrip,
+  speaking: speakingStrip,
+  celebrating: celebratingStrip,
 }
 
-/** 随聊天状态切换动作的 Clawd：翻书、疾书、说话和庆祝。 */
-export const IconClawdAnimated64 = ({
-  mode = 'idle',
-  jumping = false,
-}: {
-  mode?: 'idle' | 'thinking' | 'writing' | 'speaking' | 'celebrating'
-  jumping?: boolean
-}) => {
-  const uid = useId().replace(/:/g, '')
-  return (
-    <svg
-      width={64}
-      height={54}
-      viewBox="0 0 96 76"
-      fill="none"
-      xmlns="http://www.w3.org/2000/svg"
-      aria-hidden="true"
-      className={`clawd-mode-${mode}${jumping || mode === 'celebrating' ? ' clawd-jump' : mode === 'idle' ? ' clawd-idle' : ''}`}
-    >
-      <defs>
-        <linearGradient
-          id={`clawdFace_${uid}`}
-          x1="20"
-          y1="12"
-          x2="76"
-          y2="64"
-          gradientUnits="userSpaceOnUse"
-        >
-          <stop offset="0%" stopColor="#EB7A56" />
-          <stop offset="55%" stopColor="#D95B38" />
-          <stop offset="100%" stopColor="#BE4625" />
-        </linearGradient>
-        <linearGradient
-          id={`clawdBevel_${uid}`}
-          x1="18"
-          y1="12"
-          x2="18"
-          y2="20"
-          gradientUnits="userSpaceOnUse"
-        >
-          <stop offset="0%" stopColor="#F69B7C" stopOpacity="0.9" />
-          <stop offset="100%" stopColor="#EB7A56" stopOpacity="0" />
-        </linearGradient>
-        <filter id={`clawdDrop_${uid}`} x="-15%" y="-15%" width="130%" height="140%">
-          <feDropShadow dx="0" dy="5" stdDeviation="4" floodColor="#5C1D0C" floodOpacity="0.32" />
-        </filter>
-      </defs>
-      <g filter={`url(#clawdDrop_${uid})`}>
-        <g className="clawd-body">
-          <path
-            d="M18 16H78V31H90V43H78V53H72V67H61V53H53.5V67H42.5V53H35V67H24V53H18V43H6V31H18V16Z"
-            fill="#9A361B"
-          />
-          <path
-            d="M18 13H78V50H72V64H61V50H53.5V64H42.5V50H35V64H24V50H18V13Z"
-            fill={`url(#clawdFace_${uid})`}
-          />
-          <g className="clawd-claw-l">
-            <rect x="6" y="30" width="13" height="11.5" rx="1" fill="#9A361B" />
-            <rect x="6" y="28" width="13" height="11.5" rx="1" fill={`url(#clawdFace_${uid})`} />
-            <rect x="6.5" y="28.4" width="12" height="1.5" fill="#F69B7C" opacity="0.75" />
-          </g>
-          <g className="clawd-claw-r">
-            <rect x="77" y="30" width="13" height="11.5" rx="1" fill="#9A361B" />
-            <rect x="77" y="28" width="13" height="11.5" rx="1" fill={`url(#clawdFace_${uid})`} />
-            <rect x="77.5" y="28.4" width="12" height="1.5" fill="#F69B7C" opacity="0.75" />
-          </g>
-          <rect
-            x="18.5"
-            y="13.5"
-            width="59"
-            height="2.2"
-            rx="0.8"
-            fill={`url(#clawdBevel_${uid})`}
-          />
-          <rect x="18.5" y="13.5" width="1.6" height="36" fill="#F49474" opacity="0.45" />
-          <g className="clawd-eyes">
-            <rect x="27" y="21" width="7.5" height="7.5" rx="0.8" fill="#1E1817" />
-            <rect x="61.5" y="21" width="7.5" height="7.5" rx="0.8" fill="#1E1817" />
-          </g>
-          {mode === 'speaking' ? (
-            <rect
-              className="clawd-mouth"
-              x="43"
-              y="34"
-              width="10"
-              height="5"
-              rx="2"
-              fill="#1E1817"
-            />
-          ) : null}
-        </g>
+/** 草帽小猫静态形象（待命第 1 帧），用于品牌角标。 */
+export const IconCat64 = () => (
+  <span
+    className="cat-sprite"
+    style={{ backgroundImage: `url(${idleStrip})` }}
+    aria-hidden="true"
+  />
+)
 
-        {mode === 'thinking' ? (
-          <g className="clawd-book">
-            <path
-              d="M28 48C35 45 42 46 48 50V64C42 60 35 59 28 62V48Z"
-              fill="#F3F1EA"
-              stroke="#9A361B"
-              strokeWidth="1.5"
-            />
-            <path
-              className="clawd-book-page"
-              d="M48 50C55 46 62 45 69 48V62C62 59 55 60 48 64V50Z"
-              fill="#FFFFFF"
-              stroke="#9A361B"
-              strokeWidth="1.5"
-            />
-            <path
-              d="M33 52L43 54M33 56L43 58M54 53L64 51M54 57L64 55"
-              stroke="#D97757"
-              strokeWidth="1.2"
-              strokeLinecap="round"
-            />
-            <rect x="25" y="53" width="8" height="7" rx="2" fill="#EB7A56" />
-            <rect x="64" y="53" width="8" height="7" rx="2" fill="#EB7A56" />
-          </g>
-        ) : null}
+/** 草帽小猫 6 帧精灵动画，随聊天状态切换动作。 */
+export const IconCatAnimated64 = ({ mode = 'idle' }: { mode?: ClawdMode }) => (
+  <span
+    className={`cat-sprite cat-sprite-${mode}`}
+    style={{ backgroundImage: `url(${CAT_STRIPS[mode]})` }}
+    aria-hidden="true"
+  />
+)
 
-        {mode === 'writing' ? (
-          <g className="clawd-desk">
-            <rect x="20" y="63" width="58" height="4" rx="2" fill="#9A361B" />
-            <rect
-              className="clawd-paper"
-              x="34"
-              y="50"
-              width="30"
-              height="15"
-              rx="2"
-              fill="#FFFFFF"
-              stroke="#E6E2D6"
-            />
-            <path d="M39 55H56M39 59H52" stroke="#D97757" strokeWidth="1.2" strokeLinecap="round" />
-            <g className="clawd-pen">
-              <rect
-                x="57"
-                y="37"
-                width="4"
-                height="17"
-                rx="1"
-                fill="#1E1817"
-                transform="rotate(18 59 45)"
-              />
-              <rect
-                x="55"
-                y="52"
-                width="5"
-                height="4"
-                rx="1"
-                fill="#EB7A56"
-                transform="rotate(18 57 54)"
-              />
-            </g>
-            <g className="clawd-ink">
-              <circle cx="64" cy="57" r="1.4" fill="#1E1817" />
-              <circle cx="68" cy="60" r="1" fill="#1E1817" />
-              <circle cx="62" cy="62" r="0.9" fill="#1E1817" />
-            </g>
-          </g>
-        ) : null}
-
-        {mode === 'speaking' ? (
-          <g className="clawd-notes" fill="#D97757">
-            <path d="M74 10V24L70 22V16L74 18V10Z" />
-            <circle cx="72" cy="25" r="3" />
-            <path d="M18 5V18L14 16V11L18 13V5Z" />
-            <circle cx="16" cy="19" r="2.6" />
-          </g>
-        ) : null}
-
-        {mode === 'celebrating' ? (
-          <g className="clawd-confetti">
-            <rect
-              x="12"
-              y="10"
-              width="4"
-              height="7"
-              rx="1"
-              fill="#D97757"
-              transform="rotate(25 14 13)"
-            />
-            <rect
-              x="77"
-              y="8"
-              width="4"
-              height="7"
-              rx="1"
-              fill="#F59E0B"
-              transform="rotate(-25 79 11)"
-            />
-            <circle cx="25" cy="5" r="2.5" fill="#0EA5E9" />
-            <circle cx="70" cy="3" r="2.5" fill="#8B5CF6" />
-          </g>
-        ) : null}
-      </g>
-    </svg>
-  )
-}
+/** 投递动画定格在庆祝最高点第 4 帧。 */
+export const IconCatCourier64 = () => (
+  <span
+    className="cat-sprite cat-sprite-courier"
+    style={{ backgroundImage: `url(${celebratingStrip})` }}
+    aria-hidden="true"
+  />
+)
 
 export const IconPhoneFill16 = makePathIcon(16, 16, '0 0 16 16', [
   {

@@ -15,6 +15,7 @@
  *   BRIDGE_HOST         监听地址，默认 127.0.0.1（仅回环，不暴露局域网）
  *   BRIDGE_PORT         监听端口，默认 18765
  *   BRIDGE_BACKEND      qoder（默认）| workbuddy | mock
+ *   BRIDGE_TOKEN        接口 Bearer 令牌（不设置则每次启动随机生成并打印到终端；手机端 API Key 需填此值）
  *   BRIDGE_MODEL_ID     /v1/models 对外暴露的模型 ID（仅展示/回显，不校验手机传的 model）
  *                       默认：qoder 后端=qoder-cli，workbuddy 后端=workbuddy-hy4flash
  *   QODER_ENTRY         显式指定 qoderclicn.js 入口路径
@@ -29,12 +30,13 @@
 
 import http from 'node:http'
 import { spawn, execFile } from 'node:child_process'
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { createHash, randomUUID } from 'node:crypto'
+import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import { createWorkbuddyGateway } from './workbuddy-gateway.mjs'
 import { startAdbReverseGuard } from './adb-reverse.mjs'
+import { evaluateHttpAccess } from './loopback-auth.mjs'
 
 const HOST = process.env.BRIDGE_HOST || '127.0.0.1'
 const PORT = Number(process.env.BRIDGE_PORT || 18765)
@@ -43,7 +45,8 @@ const DEFAULT_MODEL_ID = BACKEND === 'workbuddy' ? 'workbuddy-hy4flash' : 'qoder
 const MODEL_ID = process.env.BRIDGE_MODEL_ID || DEFAULT_MODEL_ID
 const QODER_MODEL = process.env.QODER_MODEL || ''
 const REQUEST_TIMEOUT_MS = Number(process.env.BRIDGE_TIMEOUT_MS || 300_000)
-const IMAGE_DIR = join(tmpdir(), 'vc-usb-bridge-images')
+const IMAGE_DIR = process.env.BRIDGE_IMAGE_DIR || join(tmpdir(), 'vc-usb-bridge-images')
+const TOKEN = (process.env.BRIDGE_TOKEN || '').trim() || randomBytes(24).toString('hex')
 const MAX_BODY_BYTES = 25 * 1024 * 1024
 const KEEPALIVE_MS = 8_000
 
@@ -90,12 +93,7 @@ const logWarn = (...args) => log(`${c.yellow}!${c.reset}`, ...args)
 const logError = (...args) =>
   console.error(`${c.dim}${timestamp()}${c.reset} ${c.red}✗${c.reset}`, ...args)
 
-const corsHeaders = {
-  'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Headers': 'Authorization, Content-Type, Accept, X-Requested-With',
-  'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
-  'Access-Control-Max-Age': '86400',
-}
+const CORS_ALLOW_HEADERS = 'Authorization, Content-Type, Accept, X-Requested-With'
 
 const stripAnsi = (text) =>
   text
@@ -103,8 +101,8 @@ const stripAnsi = (text) =>
     .replace(/\x1b\[[0-9;?]*[ -/]*[@-~]/g, '')
     .replace(/\r/g, '')
 
-const sendJson = (res, status, payload) => {
-  res.writeHead(status, { ...corsHeaders, 'Content-Type': 'application/json; charset=utf-8' })
+const sendJson = (res, status, payload, cors = {}) => {
+  res.writeHead(status, { ...cors, 'Content-Type': 'application/json; charset=utf-8' })
   res.end(JSON.stringify(payload))
 }
 
@@ -401,9 +399,9 @@ const workbuddyGateway = createWorkbuddyGateway({
 const runWorkbuddy = (prompt, signal) =>
   workbuddyGateway.run(prompt, { systemPrompt: SYSTEM_PROMPT, signal })
 
-const sseHead = (res) => {
+const sseHead = (res, cors) => {
   res.writeHead(200, {
-    ...corsHeaders,
+    ...cors,
     'Content-Type': 'text/event-stream; charset=utf-8',
     'Cache-Control': 'no-cache, no-transform',
     Connection: 'keep-alive',
@@ -479,14 +477,61 @@ const adbGuard = startAdbReverseGuard({ port: PORT, logOk, logWarn })
 
 // ---------------- HTTP 服务 ----------------
 
+/** 清理临时截图：启动时清除超过 24h 的遗留文件，单次请求结束后删除本次落盘的图片。 */
+const cleanupStaleBridgeImages = () => {
+  try {
+    if (!existsSync(IMAGE_DIR)) return
+    const cutoff = Date.now() - 24 * 60 * 60 * 1000
+    for (const name of readdirSync(IMAGE_DIR)) {
+      if (!name.startsWith('shot-')) continue
+      const file = join(IMAGE_DIR, name)
+      try {
+        if (statSync(file).mtimeMs < cutoff) rmSync(file, { force: true })
+      } catch {
+        /* 单文件清理失败不影响服务启动 */
+      }
+    }
+  } catch {
+    /* 目录不可读时由请求时创建逻辑处理 */
+  }
+}
+cleanupStaleBridgeImages()
+
+const removeRequestImages = (files) => {
+  for (const file of files) {
+    try {
+      rmSync(file, { force: true })
+    } catch (error) {
+      logWarn(`清理临时图片失败 ${file}：${String(error?.message || error).slice(0, 160)}`)
+    }
+  }
+}
+
 const server = http.createServer(async (req, res) => {
-  if (req.method === 'OPTIONS') {
-    res.writeHead(204, corsHeaders)
+  const url = new URL(req.url || '/', `http://${HOST}:${PORT}`)
+  const isProtected =
+    (req.method === 'GET' && url.pathname === '/v1/models') ||
+    (req.method === 'POST' && url.pathname === '/v1/chat/completions')
+  const access = evaluateHttpAccess(req, {
+    token: TOKEN,
+    allowHeaders: CORS_ALLOW_HEADERS,
+    authRequired: isProtected,
+  })
+  if (!access.ok) {
+    res.writeHead(access.status, {
+      ...access.cors,
+      ...(access.status === 401 ? { 'WWW-Authenticate': 'Bearer' } : {}),
+      'Content-Type': 'application/json; charset=utf-8',
+    })
+    res.end(JSON.stringify({ error: { message: access.error || 'forbidden', type: 'forbidden' } }))
+    return
+  }
+  if (access.preflight) {
+    res.writeHead(204, access.cors)
     res.end()
     return
   }
-
-  const url = new URL(req.url || '/', `http://${HOST}:${PORT}`)
+  const cors = access.cors
 
   if (req.method === 'GET' && (url.pathname === '/' || url.pathname === '/healthz')) {
     const cachedGateway = workbuddyGateway.getCached()
@@ -507,7 +552,7 @@ const server = http.createServer(async (req, res) => {
                 : null,
             }
           : undefined,
-    })
+    }, cors)
     return
   }
 
@@ -515,7 +560,7 @@ const server = http.createServer(async (req, res) => {
     sendJson(res, 200, {
       object: 'list',
       data: [{ id: MODEL_ID, object: 'model', created: 0, owned_by: 'vc-usb-bridge' }],
-    })
+    }, cors)
     return
   }
 
@@ -529,7 +574,7 @@ const server = http.createServer(async (req, res) => {
     } catch (error) {
       sendJson(res, 400, {
         error: { message: `请求解析失败：${error.message}`, type: 'invalid_request_error' },
-      })
+      }, cors)
       return
     }
 
@@ -557,7 +602,7 @@ const server = http.createServer(async (req, res) => {
 
     // 必须在任何保活字节之前先发好 SSE 响应头，否则首个 res.write 会隐式用 text/plain，
     // 手机端会因 Content-Type 不是 text/event-stream 而误走“整段 JSON”分支导致解析失败。
-    if (wantsStream) sseHead(res)
+    if (wantsStream) sseHead(res, cors)
 
     const heartbeat = setInterval(() => {
       if (!res.writableEnded && wantsStream) res.write(': vc-bridge keepalive\n\n')
@@ -570,13 +615,15 @@ const server = http.createServer(async (req, res) => {
           : BACKEND === 'workbuddy'
             ? await runWorkbuddy(prompt, abortController.signal)
             : await runQoder(prompt, attachmentPaths, abortController.signal)
+      // 后端已读完附件，在向客户端写响应前先删除临时图片，避免响应先到达造成的清理竞态。
+      removeRequestImages(attachmentPaths)
       clearInterval(heartbeat)
       res.off('close', onClientClose)
 
       if (wantsStream) {
         await streamTextAsSse(res, text, model, abortController.signal)
       } else {
-        sendJson(res, 200, completeAsJson(text, model))
+        sendJson(res, 200, completeAsJson(text, model), cors)
       }
       logOk(
         `完成 id=${requestId} 回复=${Array.from(text).length}字 耗时=${((Date.now() - startedAt) / 1000).toFixed(1)}s`
@@ -596,8 +643,12 @@ const server = http.createServer(async (req, res) => {
         res.write('data: [DONE]\n\n')
         res.end()
       } else if (!res.headersSent) {
-        sendJson(res, 502, { error: { message, type: 'bridge_backend_error' } })
+        sendJson(res, 502, { error: { message, type: 'bridge_backend_error' } }, cors)
       }
+    } finally {
+      clearInterval(heartbeat)
+      res.off('close', onClientClose)
+      removeRequestImages(attachmentPaths)
     }
     return
   }
@@ -605,7 +656,7 @@ const server = http.createServer(async (req, res) => {
   if (!res.headersSent && !res.writableEnded) {
     sendJson(res, 404, {
       error: { message: `Not found: ${req.method} ${url.pathname}`, type: 'not_found' },
-    })
+    }, cors)
   }
 })
 
@@ -653,7 +704,7 @@ server.listen(PORT, HOST, () => {
   log('手机端填写：')
   log(`  接口协议   : OpenAI 兼容`)
   log(`  Base URL   : ${c.cyan}http://127.0.0.1:${PORT}/v1${c.reset}`)
-  log(`  API Key    : 任意占位符，例如 ${c.dim}usb-bridge${c.reset}`)
+  log(`  API Key    : ${c.yellow}${TOKEN}${c.reset}（必填，填入接口令牌而非任意占位符；可用环境变量 BRIDGE_TOKEN 固定）`)
   log(`  模型名称   : ${c.cyan}${MODEL_ID}${c.reset}`)
   log('')
   if (!qoderEntry && BACKEND === 'qoder') {

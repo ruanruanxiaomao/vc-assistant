@@ -1,8 +1,14 @@
 package com.vcassistant;
 
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.ConcurrentLinkedQueue;
 
 import org.junit.Test;
 
@@ -96,9 +102,59 @@ public class ShellExecPolicyTest {
     }
 
     @Test
+    public void multiplexerCommandsAndSubcommandBypassRejected() {
+        denied("cmd", "package", "install", "/sdcard/evil.apk");
+        denied("cmd", "settings", "put", "global", "adb_enabled", "1");
+        denied("cmd", "appops", "set", "com.example", "camera", "allow");
+        denied("service", "call", "package", "1");
+        denied("wm", "size", "1200x800");
+        denied("wm", "density", "320");
+        denied("/system/bin/cmd", "package", "grant", "com.x", "android.permission.CAMERA");
+
+        denied("appops", "set", "com.example", "camera", "allow");
+        denied("appops", "reset", "com.example");
+        allowed("appops", "get", "com.example");
+
+        denied("am", "force-stop", "com.example");
+        denied("am", "broadcast", "-a", "android.intent.action.BOOT_COMPLETED");
+        denied("am", "instrument", "-w", "com.example.test/.Runner");
+        denied("uiautomator", "runtest", "evil.jar");
+        allowed("uiautomator", "dump", "/sdcard/ui.xml");
+
+        denied("logcat", "-c");
+        allowed("logcat", "-d", "-t", "50");
+        denied("input", "unknown-sub", "1");
+    }
+
+    @Test
     public void pmUninstallAndClearRejected() {
         denied("pm", "uninstall", "com.example.app");
         denied("pm", "clear", "com.example.app");
         assertTrue(ShellAccessPlugin.validateShellArgv(new String[] {"pm", "uninstall", "com.x"}) != null);
+    }
+
+    @Test
+    public void coldBindPendingExecsAllDrainInFifoOrderWithoutOverwrite() {
+        ConcurrentLinkedQueue<ShellAccessPlugin.PendingExec<String>> queue = new ConcurrentLinkedQueue<>();
+        queue.offer(new ShellAccessPlugin.PendingExec<>("call-1", new String[] {"ps"}, 1000));
+        queue.offer(new ShellAccessPlugin.PendingExec<>("call-2", new String[] {"getprop", "ro.build.version.sdk"}, 2000));
+        queue.offer(new ShellAccessPlugin.PendingExec<>("call-3", new String[] {"uptime"}, 3000));
+
+        List<String> executed = new ArrayList<>();
+        List<Integer> timeouts = new ArrayList<>();
+        ShellAccessPlugin.drainPendingQueue(queue, item -> {
+            executed.add(item.call);
+            timeouts.add(item.timeoutMs);
+        });
+
+        assertEquals(List.of("call-1", "call-2", "call-3"), executed);
+        assertEquals(List.of(1000, 2000, 3000), timeouts);
+        assertTrue("全部出队执行后队列必须清空，不得残留覆盖", queue.isEmpty());
+    }
+
+    @Test
+    public void userServiceDebuggableFlagFollowsAppDebuggableFlag() {
+        assertFalse(ShellAccessPlugin.isDebuggableFlags(0));
+        assertTrue(ShellAccessPlugin.isDebuggableFlags(android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE));
     }
 }

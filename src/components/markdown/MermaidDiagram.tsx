@@ -63,9 +63,9 @@ export const MermaidDiagram = memo(function MermaidDiagram({
           }
         }
       }
-      // 当前帧结束后绘制最新片段，连续输入合并为一次绘制。
+      // 流式期间用 400ms 防抖合并绘制，避免逐 token 触发昂贵的 Mermaid 排版。
       if (!cancelled && loading) {
-        timer = setTimeout(renderLatest, 100)
+        timer = setTimeout(renderLatest, 400)
       }
     }
 

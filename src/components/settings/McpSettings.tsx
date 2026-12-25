@@ -53,12 +53,13 @@ export const McpSettings = () => {
       (item) => item.url.replace(/\/+$/, '') === LOCAL_DESKTOP_MODEL_MCP_URL
     )
     const server: McpServerConfig = existing
-      ? { ...existing, enabled: true }
+      ? { ...existing, enabled: true, ...(mcpToken.trim() ? { token: mcpToken.trim() } : {}) }
       : {
           id: crypto.randomUUID(),
           name: LOCAL_DESKTOP_MODEL_SERVER_NAME,
           url: LOCAL_DESKTOP_MODEL_MCP_URL,
           enabled: true,
+          ...(mcpToken.trim() ? { token: mcpToken.trim() } : {}),
         }
     if (existing) {
       setMcpServers(mcpServers.map((item) => (item.id === server.id ? server : item)))
@@ -79,7 +80,13 @@ export const McpSettings = () => {
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error)
       setModelLists((prev) => ({ ...prev, [server.id]: { error: message } }))
-      showToast(`已添加服务器，但读取模型失败：${message}`)
+      showToast(
+        `已添加服务器，但读取模型失败：${message}${
+          message.includes('401')
+            ? '（请先在下方“Authorization Token”栏填入电脑端 MCP 脚本启动日志中的接口令牌，再点添加）'
+            : ''
+        }`
+      )
     } finally {
       setMcpBusy(false)
     }

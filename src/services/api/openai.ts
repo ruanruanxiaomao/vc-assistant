@@ -114,7 +114,14 @@ export type CountableMessage = {
 }
 
 /** 中文约 1 token/字，英文约 0.25 token/字符；这里用保守近似值控制上下文。 */
-export const estimateTokens = (text: string) => Math.ceil(text.length / 3)
+/** 粗略 token 估算：中文/全角字符约 1 token/字，拉丁/代码字符约 3.5 字符/token，避免统一 length/3 低估中文上下文 */
+export const estimateTokens = (text: string): number => {
+  if (!text) {
+    return 0
+  }
+  const cjkCount = (text.match(/[\u3000-\u9fff\uff00-\uffef]/g) ?? []).length
+  return Math.ceil(cjkCount + (text.length - cjkCount) / 3.5)
+}
 
 /** 单张图片按 300 tokens 保守估算；与 Roo Code 的默认策略一致。 */
 const IMAGE_TOKENS = 300

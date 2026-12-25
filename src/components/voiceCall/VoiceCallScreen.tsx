@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import clsx from 'clsx'
-import { IconClawd64, IconMicFill16, IconMicOff16, IconPhoneFill16 } from '../base/icons.js'
+import { IconCat64, IconMicFill16, IconMicOff16, IconPhoneFill16 } from '../base/icons.js'
 import { useVoiceCallSession, type VoiceCallStatus } from './useVoiceCallSession.js'
 import { VoiceOrb } from './VoiceOrb.js'
 import styles from './VoiceCallScreen.module.css'
@@ -151,7 +151,7 @@ export const VoiceCallScreen = () => {
 
         <div className={styles.brandBadge}>
           <span className={styles.brandIcon}>
-            <IconClawd64 />
+            <IconCat64 />
           </span>
           <span>VC 实时语音</span>
         </div>

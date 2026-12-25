@@ -107,36 +107,53 @@ public class LocalAiServer extends NanoHTTPD {
         return "localhost".equals(value) || "127.0.0.1".equals(value);
     }
 
-    private static boolean isAllowedOrigin(String origin) {
-        if (origin == null || origin.isEmpty()) {
-            return false;
+    /** 严格 Origin 白名单：只放行 VC 自身与 KY 主页，未知本地端口一律拒绝。 */
+    private static final java.util.Set<String> ALLOWED_ORIGINS = new java.util.HashSet<>(java.util.Arrays.asList(
+            "https://localhost", "http://localhost", "http://127.0.0.1:18344", "http://localhost:18344"));
+
+    static boolean isAllowedOrigin(String origin) {
+        return origin != null && ALLOWED_ORIGINS.contains(origin);
+    }
+
+    /** 进程启动期生成的随机访问令牌，同一进程内固定，进程重启后轮换。 */
+    private static volatile String authToken;
+
+    public static String getAuthToken() {
+        String existing = authToken;
+        if (existing != null) {
+            return existing;
         }
-        try {
-            java.net.URI uri = new java.net.URI(origin);
-            String scheme = uri.getScheme();
-            if (scheme == null
-                    || (!"http".equalsIgnoreCase(scheme) && !"https".equalsIgnoreCase(scheme))) {
-                return false;
+        synchronized (LocalAiServer.class) {
+            if (authToken == null) {
+                byte[] bytes = new byte[32];
+                new java.security.SecureRandom().nextBytes(bytes);
+                StringBuilder hex = new StringBuilder(64);
+                for (byte b : bytes) {
+                    hex.append(String.format(Locale.ROOT, "%02x", b & 0xff));
+                }
+                authToken = hex.toString();
             }
-            String host = uri.getHost();
-            boolean loopback = "localhost".equalsIgnoreCase(host)
-                    || "127.0.0.1".equals(host)
-                    || "::1".equals(host);
-            if (!loopback) {
-                return false;
-            }
-            return uri.getPort() != WorkspacePreviewServer.PORT;
-        } catch (Exception ignored) {
-            return false;
+            return authToken;
         }
     }
 
+    static boolean isAuthorizedToken(String authorizationHeader) {
+        if (authorizationHeader == null
+                || !authorizationHeader.regionMatches(true, 0, "Bearer ", 0, 7)) {
+            return false;
+        }
+        String presented = authorizationHeader.substring(7).trim();
+        return !presented.isEmpty() && java.security.MessageDigest.isEqual(
+                presented.getBytes(StandardCharsets.UTF_8),
+                getAuthToken().getBytes(StandardCharsets.UTF_8));
+    }
+
     /**
-     * CORS 只放行本机 WebView 来源（Capacitor 的 https://localhost 等）。
+     * CORS 只放行白名单来源（VC 的 https://localhost 与 KY 主页 18344）。
      * 不用 `*`：内嵌浏览器打开的任意网站若能跨源访问回环接口，就能调用 /mcp、
-     * 读取 /agent-files、驱动 /v1 代理（消耗用户 API Key）。原生客户端不发 Origin，不受影响。
+     * 读取 /agent-files、驱动 /v1 代理（消耗用户 API Key）。除预检外所有请求还须携带 Bearer Token。
      */
-    private static Response cors(Response response) {
+    static Response cors(Response response) {
         String origin = CURRENT_ORIGIN.get();
         if (isAllowedOrigin(origin)) {
             response.addHeader("Access-Control-Allow-Origin", origin);
@@ -148,8 +165,66 @@ public class LocalAiServer extends NanoHTTPD {
         return response;
     }
 
-    private static Response json(Response.Status status, String body) {
+    private static final long MAX_UPSTREAM_BODY_BYTES = 20L * 1024 * 1024;
+
+    private static Response json(Response.IStatus status, String body) {
         return cors(newFixedLengthResponse(status, JSON, body));
+    }
+
+    static Response.IStatus statusOf(int code) {
+        Response.Status known = Response.Status.lookup(code);
+        if (known != null) {
+            return known;
+        }
+        return new Response.IStatus() {
+            @Override
+            public String getDescription() {
+                // NanoHTTPD 直接拿 description 拼状态行（如 "200 OK"），必须自带数字状态码
+                return code + " Upstream Error";
+            }
+
+            @Override
+            public int getRequestStatus() {
+                return code;
+            }
+        };
+    }
+
+    private static final class BodyReadException extends Exception {
+        final Response.IStatus status;
+
+        BodyReadException(Response.IStatus status, String message) {
+            super(message);
+            this.status = status;
+        }
+    }
+
+    private static Response.IStatus bodyErrorStatus(Exception error) {
+        return error instanceof BodyReadException
+                ? ((BodyReadException) error).status
+                : Response.Status.BAD_REQUEST;
+    }
+
+    static byte[] readBodyBytes(InputStream stream, long length, long maxBytes) throws IOException {
+        if (length < 0 || length > maxBytes) {
+            throw new IOException("请求体超过大小上限");
+        }
+        byte[] buffer = new byte[8192];
+        java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream(
+                (int) Math.min(length, buffer.length));
+        long remaining = length;
+        while (remaining > 0) {
+            int count = stream.read(buffer, 0, (int) Math.min(buffer.length, remaining));
+            if (count < 0) {
+                break;
+            }
+            out.write(buffer, 0, count);
+            remaining -= count;
+        }
+        if (remaining != 0) {
+            throw new IOException("请求体未完整读取");
+        }
+        return out.toByteArray();
     }
 
     private static String error(String message) {
@@ -163,41 +238,60 @@ public class LocalAiServer extends NanoHTTPD {
     }
 
     /**
-     * 读取 JSON 请求体：Content-Type 未声明 charset 时按 UTF-8 解码。
-     * NanoHTTPD 的 parseBody 对缺省 charset 的 JSON 会按 ASCII 解码，中文会变成 U+FFFD 替换符。
+     * 读取 JSON 请求体并统一按 UTF-8 解码，避免 NanoHTTPD parseBody 缺省 charset 按 ASCII 解码。
+     * NanoHTTPD 2.3.1 不解 HTTP chunked 分帧，故只接受带明确 Content-Length 的请求体。
      */
-    private static String readJsonBody(IHTTPSession session) throws Exception {
+    private static String readJsonBody(IHTTPSession session) throws BodyReadException {
         Map<String, String> headers = session.getHeaders();
-        String contentLength = headers.get("content-length");
-        if (contentLength != null) {
-            try {
-                if (Long.parseLong(contentLength.trim()) > MAX_REQUEST_BODY_BYTES) {
-                    throw new IllegalArgumentException("请求体超过 10MB 上限");
-                }
-            } catch (NumberFormatException ignored) {
-                throw new IllegalArgumentException("Content-Length 无效");
-            }
-        }
         String contentType = headers.get("content-type");
-        if (contentType == null) {
-            headers.put("content-type", "application/json; charset=utf-8");
-        } else {
+        if (contentType != null) {
             String mediaType = contentType.split(";", 2)[0].trim().toLowerCase(Locale.ROOT);
             if (!"application/json".equals(mediaType)) {
-                throw new IllegalArgumentException("Content-Type 必须为 application/json");
-            }
-            if (!contentType.toLowerCase(Locale.ROOT).contains("charset=")) {
-                headers.put("content-type", contentType + "; charset=utf-8");
+                throw new BodyReadException(Response.Status.UNSUPPORTED_MEDIA_TYPE,
+                        "Content-Type 必须为 application/json");
             }
         }
-        Map<String, String> files = new HashMap<>();
-        session.parseBody(files);
-        return files.get("postData");
+        String transferEncoding = headers.get("transfer-encoding");
+        if (transferEncoding != null && !transferEncoding.trim().isEmpty()) {
+            throw new BodyReadException(Response.Status.LENGTH_REQUIRED,
+                    "不支持 Transfer-Encoding，请使用 Content-Length");
+        }
+        String contentLength = headers.get("content-length");
+        if (contentLength == null) {
+            throw new BodyReadException(Response.Status.LENGTH_REQUIRED, "缺少 Content-Length");
+        }
+        long length;
+        try {
+            length = Long.parseLong(contentLength.trim());
+        } catch (NumberFormatException error) {
+            throw new BodyReadException(Response.Status.BAD_REQUEST, "Content-Length 无效");
+        }
+        if (length > MAX_REQUEST_BODY_BYTES) {
+            throw new BodyReadException(Response.Status.PAYLOAD_TOO_LARGE, "请求体超过 10MB 上限");
+        }
+        try {
+            return new String(readBodyBytes(session.getInputStream(), length, MAX_REQUEST_BODY_BYTES),
+                    StandardCharsets.UTF_8);
+        } catch (IOException error) {
+            throw new BodyReadException(Response.Status.BAD_REQUEST, "读取请求体失败: " + error.getMessage());
+        }
+    }
+
+    static <T> T withCurrentOrigin(String origin, java.util.function.Supplier<T> action) {
+        CURRENT_ORIGIN.set(origin);
+        try {
+            return action.get();
+        } finally {
+            CURRENT_ORIGIN.remove();
+        }
     }
 
     @Override
     public Response serve(IHTTPSession session) {
-        CURRENT_ORIGIN.set(session.getHeaders().get("origin"));
+        return withCurrentOrigin(session.getHeaders().get("origin"), () -> serveRequest(session));
+    }
+
+    private Response serveRequest(IHTTPSession session) {
         if (!isLoopbackHostHeader(session.getHeaders().get("host"))) {
             return json(Response.Status.FORBIDDEN, error("只允许通过本机回环地址访问"));
         }
@@ -209,6 +303,11 @@ public class LocalAiServer extends NanoHTTPD {
         String uri = session.getUri();
         if (method == Method.OPTIONS) {
             return cors(newFixedLengthResponse(Response.Status.NO_CONTENT, JSON, ""));
+        }
+        if (!isAuthorizedToken(session.getHeaders().get("authorization"))) {
+            Response unauthorized = json(Response.Status.UNAUTHORIZED, error("缺少或无效的访问令牌"));
+            unauthorized.addHeader("WWW-Authenticate", "Bearer");
+            return unauthorized;
         }
         if ("/ky/ping".equals(uri) && method == Method.GET) {
             lastKyHeartbeatAt = System.currentTimeMillis();
@@ -265,7 +364,7 @@ public class LocalAiServer extends NanoHTTPD {
                 int count = ackInboxItems(body.optJSONArray("ids"));
                 return json(Response.Status.OK, new JSONObject().put("ok", true).put("count", count).toString());
             } catch (Exception failure) {
-                return json(Response.Status.BAD_REQUEST, error("确认参数无效: " + failure.getMessage()));
+                return json(bodyErrorStatus(failure), error("确认参数无效: " + failure.getMessage()));
             }
         }
         if (uri.startsWith("/ky/files/") && method == Method.GET) {
@@ -538,6 +637,7 @@ public class LocalAiServer extends NanoHTTPD {
             String encodedName = java.net.URLEncoder.encode(shared.file.getName(), "UTF-8")
                     .replace("+", "%20");
             response.addHeader("Content-Disposition", "attachment; filename=\"" + encodedName + "\"");
+            response.addHeader("X-Content-Type-Options", "nosniff");
         } catch (Exception ignored) {
             // 文件名编码失败不影响下载本身
         }
@@ -549,7 +649,7 @@ public class LocalAiServer extends NanoHTTPD {
         try {
             raw = readJsonBody(session);
         } catch (Exception error) {
-            return json(Response.Status.BAD_REQUEST, error("无法读取请求体: " + error.getMessage()));
+            return json(bodyErrorStatus(error), error("无法读取请求体: " + error.getMessage()));
         }
         try {
             JSONObject item = new JSONObject(raw == null ? "{}" : raw);
@@ -828,7 +928,7 @@ public class LocalAiServer extends NanoHTTPD {
         try {
             raw = readJsonBody(session);
         } catch (Exception error) {
-            return json(Response.Status.BAD_REQUEST, error("无法读取请求体: " + error.getMessage()));
+            return json(bodyErrorStatus(error), error("无法读取请求体: " + error.getMessage()));
         }
         JSONObject request;
         try {
@@ -897,60 +997,84 @@ public class LocalAiServer extends NanoHTTPD {
         receiptListener = listener;
     }
 
-    private static final class SseClient {
-        final PipedOutputStream out;
+    /** 有界非阻塞队列 + 单泵线程：队列满即关闭慢消费者，投递线程永不被 64KB 管道写阻塞。 */
+    static final class SseClient {
+        private static final int MAX_QUEUED_FRAMES = 64;
         final PipedInputStream in;
+        private final PipedOutputStream out;
+        private final java.util.concurrent.BlockingQueue<String> queue =
+                new java.util.concurrent.ArrayBlockingQueue<>(MAX_QUEUED_FRAMES);
+        private final Object closeLock = new Object();
         volatile boolean closed = false;
-        private Thread keepAliveThread;
+        private Thread pumpThread;
 
         SseClient() throws IOException {
             out = new PipedOutputStream();
             in = new PipedInputStream(out, 64 * 1024);
         }
 
-        synchronized boolean writeFrame(String frame) {
+        boolean writeFrame(String frame) {
             if (closed) {
                 return false;
             }
-            try {
-                out.write(frame.getBytes(StandardCharsets.UTF_8));
-                out.flush();
-                return true;
-            } catch (IOException error) {
+            if (!queue.offer(frame)) {
                 close();
                 return false;
             }
+            return !closed;
         }
 
-        void startKeepAlive() {
-            Thread thread = new Thread(() -> {
-                while (!closed) {
-                    try {
-                        Thread.sleep(SSE_PING_INTERVAL_MS);
-                    } catch (InterruptedException interrupted) {
-                        return;
-                    }
-                    if (!writeFrame(": ping\n\n")) {
-                        return;
-                    }
-                }
-            }, "ky-mcp-sse-ping");
+        void startPump() {
+            Thread thread = new Thread(this::pumpLoop, "ky-mcp-sse-pump");
             thread.setDaemon(true);
-            keepAliveThread = thread;
+            pumpThread = thread;
             thread.start();
         }
 
+        private void pumpLoop() {
+            while (!closed) {
+                String frame;
+                try {
+                    frame = queue.poll(SSE_PING_INTERVAL_MS, java.util.concurrent.TimeUnit.MILLISECONDS);
+                } catch (InterruptedException interrupted) {
+                    if (closed) {
+                        return;
+                    }
+                    continue;
+                }
+                String next = frame != null ? frame : ": ping\n\n";
+                try {
+                    out.write(next.getBytes(StandardCharsets.UTF_8));
+                    out.flush();
+                } catch (IOException error) {
+                    close();
+                    return;
+                }
+            }
+        }
+
+        boolean joinPump(long timeoutMs) throws InterruptedException {
+            Thread thread = pumpThread;
+            if (thread == null) {
+                return true;
+            }
+            thread.join(timeoutMs);
+            return !thread.isAlive();
+        }
+
         void close() {
-            synchronized (this) {
+            synchronized (closeLock) {
                 if (closed) {
                     return;
                 }
                 closed = true;
-                closeQuietly(in);
-                closeQuietly(out);
+                queue.clear();
             }
-            if (keepAliveThread != null && keepAliveThread != Thread.currentThread()) {
-                keepAliveThread.interrupt();
+            closeQuietly(in);
+            closeQuietly(out);
+            Thread thread = pumpThread;
+            if (thread != null && thread != Thread.currentThread()) {
+                thread.interrupt();
             }
         }
     }
@@ -972,22 +1096,31 @@ public class LocalAiServer extends NanoHTTPD {
 
     /**
      * NanoHTTPD 2.3.1 原生 ChunkedOutputStream 写完分块后不 flush，小 SSE 帧会积压在 socket 缓冲里。
-     * 这里自定义 send：每写完一个 chunk 立即 flush，并在连接关闭时回收 SseClient。
+     * 这里自定义 send：每读完一块管道数据立即写 chunk 并 flush；MCP 事件流与 /v1 流式代理共用。
      */
-    private static final class SseStreamResponse extends Response {
-        private final SseClient client;
+    static final class FlushingChunkedResponse extends Response {
+        private final String contentType;
+        private final InputStream input;
+        private final Runnable onClose;
+        private volatile boolean cleanedUp;
 
-        SseStreamResponse(SseClient client) {
-            super(Response.Status.OK, SSE, client.in, -1);
-            this.client = client;
+        FlushingChunkedResponse(String contentType, InputStream input, Runnable onClose) {
+            super(Response.Status.OK, contentType, input, -1);
+            this.contentType = contentType;
+            this.input = input;
+            this.onClose = onClose;
             setKeepAlive(true);
+        }
+
+        void writeTo(OutputStream outputStream) {
+            send(outputStream);
         }
 
         @Override
         protected void send(OutputStream outputStream) {
             try {
                 StringBuilder head = new StringBuilder("HTTP/1.1 200 OK\r\n");
-                head.append("Content-Type: ").append(SSE).append("\r\n");
+                head.append("Content-Type: ").append(contentType).append("\r\n");
                 head.append("Transfer-Encoding: chunked\r\n");
                 String[] headerNames = {
                         "Access-Control-Allow-Origin", "Vary", "Access-Control-Allow-Methods",
@@ -1004,7 +1137,7 @@ public class LocalAiServer extends NanoHTTPD {
                 outputStream.flush();
                 byte[] buffer = new byte[8192];
                 int count;
-                while ((count = client.in.read(buffer)) > 0) {
+                while ((count = input.read(buffer)) > 0) {
                     outputStream.write((Integer.toHexString(count) + "\r\n").getBytes(StandardCharsets.US_ASCII));
                     outputStream.write(buffer, 0, count);
                     outputStream.write(new byte[]{'\r', '\n'});
@@ -1013,20 +1146,26 @@ public class LocalAiServer extends NanoHTTPD {
                 outputStream.write("0\r\n\r\n".getBytes(StandardCharsets.US_ASCII));
                 outputStream.flush();
             } catch (IOException closedByPeer) {
-                // 客户端断开或读取中断：由 close() 回收连接池条目。
+                // 客户端断开或上游中断：交由下方 cleanupOnce 回收资源。
             } finally {
-                closeQuietly(client.in);
+                cleanupOnce();
+            }
+        }
+
+        private void cleanupOnce() {
+            if (!cleanedUp) {
+                cleanedUp = true;
+                onClose.run();
             }
         }
 
         @Override
         public void close() {
-            SSE_CLIENTS.remove(client);
-            client.close();
+            cleanupOnce();
             try {
                 super.close();
             } catch (IOException error) {
-                closeQuietly(client.in);
+                closeQuietly(input);
             }
         }
     }
@@ -1045,13 +1184,16 @@ public class LocalAiServer extends NanoHTTPD {
         }
         try {
             SseClient client = new SseClient();
+            client.startPump();
             if (!client.writeFrame(": connected\n\n")) {
                 client.close();
                 return json(Response.Status.INTERNAL_ERROR, error("无法建立 SSE 流"));
             }
             SSE_CLIENTS.add(client);
-            client.startKeepAlive();
-            Response response = new SseStreamResponse(client);
+            Response response = new FlushingChunkedResponse(SSE, client.in, () -> {
+                SSE_CLIENTS.remove(client);
+                client.close();
+            });
             response.addHeader("Cache-Control", "no-cache");
             response.addHeader("X-Accel-Buffering", "no");
             return cors(response);
@@ -1121,7 +1263,7 @@ public class LocalAiServer extends NanoHTTPD {
         try {
             raw = readJsonBody(session);
         } catch (Exception error) {
-            return json(Response.Status.BAD_REQUEST, error("无法读取请求体: " + error.getMessage()));
+            return json(bodyErrorStatus(error), error("无法读取请求体: " + error.getMessage()));
         }
         if (raw == null || raw.trim().isEmpty()) {
             return json(Response.Status.BAD_REQUEST, error("请求体为空"));
@@ -1175,18 +1317,15 @@ public class LocalAiServer extends NanoHTTPD {
 
             int status = connection.getResponseCode();
             if (status < 200 || status >= 300) {
-                String detail = readAll(connection.getErrorStream());
+                String detail = readAll(connection.getErrorStream(), MAX_UPSTREAM_BODY_BYTES);
                 connection.disconnect();
-                Response.Status mapped = status == 401 || status == 403
-                        ? Response.Status.UNAUTHORIZED
-                        : Response.Status.INTERNAL_ERROR;
-                return json(mapped, detail.isEmpty()
+                return json(statusOf(status), detail.isEmpty()
                         ? error("上游返回 HTTP " + status)
                         : detail);
             }
 
             if (!stream) {
-                String body = readAll(connection.getInputStream());
+                String body = readAll(connection.getInputStream(), MAX_UPSTREAM_BODY_BYTES);
                 connection.disconnect();
                 return json(Response.Status.OK, body);
             }
@@ -1198,7 +1337,10 @@ public class LocalAiServer extends NanoHTTPD {
             pump.setDaemon(true);
             pump.start();
 
-            Response response = newChunkedResponse(Response.Status.OK, SSE, in);
+            Response response = new FlushingChunkedResponse(SSE, in, () -> {
+                closeQuietly(in);
+                active.disconnect();
+            });
             response.addHeader("Cache-Control", "no-cache");
             response.addHeader("Connection", "keep-alive");
             response.addHeader("X-Accel-Buffering", "no");
@@ -1208,7 +1350,7 @@ public class LocalAiServer extends NanoHTTPD {
                 connection.disconnect();
             }
             Log.w(TAG, "proxy chat failed", error);
-            return json(Response.Status.INTERNAL_ERROR, error("连接器请求失败: " + error.getMessage()));
+            return json(statusOf(502), error("连接器请求失败: " + error.getMessage()));
         }
     }
 
@@ -1233,22 +1375,22 @@ public class LocalAiServer extends NanoHTTPD {
         }
     }
 
-    static String readAll(InputStream stream) {
+    static String readAll(InputStream stream, long maxBytes) throws IOException {
         if (stream == null) {
             return "";
         }
-        StringBuilder result = new StringBuilder();
-        try (BufferedReader reader = new BufferedReader(
-                new InputStreamReader(stream, StandardCharsets.UTF_8))) {
-            char[] buffer = new char[4096];
-            int count;
-            while ((count = reader.read(buffer)) != -1) {
-                result.append(buffer, 0, count);
+        byte[] buffer = new byte[8192];
+        java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+        long total = 0;
+        int count;
+        while ((count = stream.read(buffer, 0, (int) Math.min(buffer.length, maxBytes + 1 - total))) != -1) {
+            total += count;
+            if (total > maxBytes) {
+                throw new IOException("上游响应超过大小上限");
             }
-        } catch (Exception ignored) {
-            // 保留已读内容。
+            out.write(buffer, 0, count);
         }
-        return result.toString();
+        return new String(out.toByteArray(), StandardCharsets.UTF_8);
     }
 
     private static void closeQuietly(java.io.Closeable stream) {

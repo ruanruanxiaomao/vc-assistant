@@ -127,12 +127,6 @@
   flex-shrink: 0;
   place-items: center;
   filter: drop-shadow(0 3px 7px rgba(93, 38, 18, 0.35));
-
-  svg {
-    display: block;
-    width: 24px;
-    height: 19px;
-  }
 }
 
 .center {
@@ -346,8 +340,7 @@
     padding: 4px 9px 4px 6px;
   }
 
-  .brandIcon,
-  .brandIcon svg {
+  .brandIcon {
     width: 20px;
     height: 20px;
   }

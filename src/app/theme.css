@@ -84,7 +84,7 @@ body {
 
   --text-primary: #2b241c;
   --text-secondary: #655b4f;
-  --text-muted: #8f8373;
+  --text-muted: #6f6455;
   --color-danger: #b5483a;
 
   --accent: #a8503f;
@@ -98,7 +98,7 @@ body {
   --bg-accent-hover: rgba(168, 80, 63, 0.12);
   --bg-skeleton: rgba(43, 36, 28, 0.05);
   --bg-contrast: #57504a;
-  --text-caption: #a19685;
+  --text-caption: #6d6252;
   --text-on-solid: #fffdf8;
   --text-on-contrast: #fffdf8;
   --line: rgba(110, 88, 62, 0.15);
@@ -173,7 +173,7 @@ body {
   --dsw-alias-label-primary-inverted: #fffdf8;
   --dsw-alias-label-secondary: var(--text-secondary);
   --dsw-alias-label-tertiary: var(--text-muted);
-  --dsw-alias-label-caption: #a19685;
+  --dsw-alias-label-caption: var(--text-caption);
   --dsw-alias-label-dimmed: #ded4c5;
 
   --dsw-alias-markdown-citation: #ebe4d8;

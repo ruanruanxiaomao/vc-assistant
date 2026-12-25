@@ -4,7 +4,7 @@ import clsx from 'clsx'
 import {
   IconCheckOutline16,
   IconChevronDownOutline14,
-  IconClawd64,
+  IconCat64,
   IconSettingsOutline16,
 } from '../base/icons.js'
 import { openSettings } from '../settings/settingsDialogState.js'
@@ -120,7 +120,7 @@ export const ModelSelector = ({ compact = false }: { compact?: boolean } = {}) =
         onClick={toggle}
       >
         <span className={styles.brandIcon}>
-          <IconClawd64 />
+          <IconCat64 />
         </span>
         <span className={styles.text}>
           <span className={styles.name}>

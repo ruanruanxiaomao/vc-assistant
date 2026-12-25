@@ -1,6 +1,6 @@
 import { useEffect, useState, type CSSProperties } from 'react'
 import { useClawd } from './clawdState.js'
-import { IconClawd64 } from './icons.js'
+import { IconCatCourier64 } from './icons.js'
 import styles from './ClawdCourier.module.css'
 
 export const ClawdCourier = () => {
@@ -41,7 +41,7 @@ export const ClawdCourier = () => {
       style={style}
       aria-hidden="true"
     >
-      <IconClawd64 />
+      <IconCatCourier64 />
     </div>
   )
 }

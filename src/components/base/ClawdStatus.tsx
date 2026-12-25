@@ -1,5 +1,5 @@
 import clsx from 'clsx'
-import { IconClawdAnimated64 } from './icons.js'
+import { IconCatAnimated64 } from './icons.js'
 import { useClawd, type ClawdMode } from './clawdState.js'
 import styles from './ClawdStatus.module.css'
 
@@ -18,11 +18,11 @@ export const ClawdStatus = ({ compact = false }: { compact?: boolean }) => {
       className={clsx(styles.status, compact && styles.compact, mode !== 'idle' && styles.active)}
       role="status"
       aria-live="polite"
-      aria-label={`Clawd：${labels[mode]}`}
-      title={`Clawd · ${labels[mode]}`}
+      aria-label={`草帽小猫：${labels[mode]}`}
+      title={`草帽小猫 · ${labels[mode]}`}
     >
       <span className={styles.icon} aria-hidden="true">
-        <IconClawdAnimated64 mode={mode} />
+        <IconCatAnimated64 mode={mode} />
       </span>
       {!compact ? <span className={styles.label}>{labels[mode]}</span> : null}
     </div>

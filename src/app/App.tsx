@@ -45,6 +45,7 @@ import { useClawd } from '../components/base/clawdState.js'
 import { showToast } from '../components/base/toastState.js'
 import { onUploadNotice } from '../services/attachments.js'
 import { Button } from '../components/base/Button.js'
+import { ErrorBoundary } from '../components/base/ErrorBoundary.js'
 import { stopReadAloud } from '../services/speech/readAloud.js'
 import { CollapsedSider } from '../components/sider/CollapsedSider.js'
 import { closeMobileSider, useMobileSider } from '../components/sider/mobileSiderState.js'
@@ -60,51 +61,66 @@ import styles from './App.module.css'
  * 逐个复用 import_ky_bundle 工具完成导入；同时消费待处理的 KY 引用。
  * 启动与切前台时调用；单条失败不阻塞其余条目。
  */
+let kyImportDraining = false
+
 const drainPendingKyImports = async (): Promise<void> => {
-  const payloads = await consumeMcpImports().catch(() => [] as string[])
-  let notes = 0
-  let cards = 0
-  let skippedCards = 0
-  let failed = 0
-  for (const json of payloads) {
-    try {
-      const result = await executeAgentTool(
-        'import_ky_bundle',
-        JSON.stringify({ json }),
-        { searchEnabled: false, searchApiKey: null },
-        new AbortController().signal
-      )
-      const parsed = JSON.parse(result) as {
-        imported?: { notes?: number; notesSkipped?: number; flashcards?: number; skipped?: number }
+  if (kyImportDraining) {
+    return
+  }
+  kyImportDraining = true
+  try {
+    const payloads = await consumeMcpImports().catch(() => [] as string[])
+    let notes = 0
+    let cards = 0
+    let skippedCards = 0
+    let failed = 0
+    for (const json of payloads) {
+      try {
+        const result = await executeAgentTool(
+          'import_ky_bundle',
+          JSON.stringify({ json }),
+          { searchEnabled: false, searchApiKey: null },
+          new AbortController().signal
+        )
+        const parsed = JSON.parse(result) as {
+          imported?: {
+            notes?: number
+            notesSkipped?: number
+            flashcards?: number
+            skipped?: number
+          }
+        }
+        notes += parsed.imported?.notes ?? 0
+        cards += parsed.imported?.flashcards ?? 0
+        skippedCards += parsed.imported?.skipped ?? 0
+      } catch {
+        failed += 1
+        // 单条导入失败（格式问题等）不阻塞队列其余条目与引用消费，避免反复重试同一坏包。
       }
-      notes += parsed.imported?.notes ?? 0
-      cards += parsed.imported?.flashcards ?? 0
-      skippedCards += parsed.imported?.skipped ?? 0
-    } catch {
-      failed += 1
-      // 单条导入失败（格式问题等）不阻塞队列其余条目与引用消费，避免反复重试同一坏包。
     }
+    if (payloads.length > 0) {
+      const parts: string[] = []
+      if (notes > 0) {
+        parts.push(`${notes} 份资料`)
+      }
+      if (cards > 0) {
+        parts.push(`${cards} 张闪卡`)
+      }
+      if (parts.length > 0) {
+        showToast(
+          `已从 KY 同步：${parts.join('、')}${skippedCards > 0 ? `（跳过重复 ${skippedCards} 张）` : ''}`
+        )
+      } else if (failed === 0) {
+        showToast('已检查 KY 数据：没有新的资料或闪卡')
+      }
+      if (failed > 0) {
+        showToast(`有 ${failed} 条 KY 数据导入失败，请重新从 KY 导出`)
+      }
+    }
+    await consumePendingKyQuote()
+  } finally {
+    kyImportDraining = false
   }
-  if (payloads.length > 0) {
-    const parts: string[] = []
-    if (notes > 0) {
-      parts.push(`${notes} 份资料`)
-    }
-    if (cards > 0) {
-      parts.push(`${cards} 张闪卡`)
-    }
-    if (parts.length > 0) {
-      showToast(
-        `已从 KY 同步：${parts.join('、')}${skippedCards > 0 ? `（跳过重复 ${skippedCards} 张）` : ''}`
-      )
-    } else if (failed === 0) {
-      showToast('已检查 KY 数据：没有新的资料或闪卡')
-    }
-    if (failed > 0) {
-      showToast(`有 ${failed} 条 KY 数据导入失败，请重新从 KY 导出`)
-    }
-  }
-  await consumePendingKyQuote()
 }
 
 export const App = () => {
@@ -334,11 +350,13 @@ export const App = () => {
                 </div>
               </div>
             ) : session ? (
-              <SessionView
-                session={session}
-                streaming={streaming}
-                siderCollapsed={siderCollapsed}
-              />
+              <ErrorBoundary resetKey={activeId}>
+                <SessionView
+                  session={session}
+                  streaming={streaming}
+                  siderCollapsed={siderCollapsed}
+                />
+              </ErrorBoundary>
             ) : (
               <Welcome />
             )}
