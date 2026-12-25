@@ -25,6 +25,7 @@ public class MainActivity extends BridgeActivity {
         registerPlugin(BrowserPanePlugin.class);
         registerPlugin(ShareIntentPlugin.class);
         registerPlugin(CameraCapturePlugin.class);
+        registerPlugin(SecretVaultPlugin.class);
         super.onCreate(savedInstanceState);
         ShareIntentPlugin.captureIntent(getIntent());
         cancelTaskNotification(getIntent());

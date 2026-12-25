@@ -1,6 +1,14 @@
 import { create } from 'zustand'
 import { normalizeLocation, type UserLocation } from './location.js'
 import type { MemoryMode } from './memory/types.js'
+import {
+  createNativeSecretBridge,
+  createSecretVault,
+  isSecretVaultAvailable,
+  stripMcpServerTokens,
+  stripModelProfileSecrets,
+  type VaultData,
+} from './security/secretVault.js'
 
 export type Locale = 'zh-CN' | 'en-US'
 
@@ -266,6 +274,16 @@ const read = (key: string) => {
 
 export const SETTINGS_WRITE_ERROR_EVENT = 'vc-assistant:settings-write-error'
 
+const notifySettingsWriteError = () => {
+  try {
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new Event(SETTINGS_WRITE_ERROR_EVENT))
+    }
+  } catch {
+    // 事件分发失败不应掩盖原设置写入失败。
+  }
+}
+
 const write = (key: string, value: string | null) => {
   try {
     if (value === null) {
@@ -275,13 +293,7 @@ const write = (key: string, value: string | null) => {
     }
   } catch {
     // 存储不可用时只在内存中生效，同时通知界面提示用户保存未持久化。
-    try {
-      if (typeof window !== 'undefined') {
-        window.dispatchEvent(new Event(SETTINGS_WRITE_ERROR_EVENT))
-      }
-    } catch {
-      // 事件分发失败不应掩盖原设置写入失败。
-    }
+    notifySettingsWriteError()
   }
 }
 
@@ -472,20 +484,21 @@ const initialTtsSpeed = (): number => {
   return Number.isFinite(value) ? Math.min(2.0, Math.max(0.5, value)) : 1.0
 }
 
-const isModelProfile = (value: unknown): value is ModelProfile =>
+const isModelProfile = (
+  value: unknown
+): value is Omit<ModelProfile, 'apiKey'> & { apiKey?: string } =>
   typeof value === 'object' &&
   value !== null &&
   'id' in value &&
   'name' in value &&
   'model' in value &&
   'baseUrl' in value &&
-  'apiKey' in value &&
+  (!('apiKey' in value) || typeof value.apiKey === 'string') &&
   'difficulty' in value &&
   typeof value.id === 'string' &&
   typeof value.name === 'string' &&
   typeof value.model === 'string' &&
   typeof value.baseUrl === 'string' &&
-  typeof value.apiKey === 'string' &&
   (value.difficulty === 'easy' || value.difficulty === 'hard') &&
   (!('reasoningMode' in value) ||
     value.reasoningMode === undefined ||
@@ -498,7 +511,10 @@ const initialModelProfiles = (): ModelProfile[] => {
   try {
     const parsed: unknown = JSON.parse(read(KEYS.modelProfiles) ?? '[]')
     if (Array.isArray(parsed)) {
-      const profiles = parsed.filter(isModelProfile)
+      const profiles = parsed.filter(isModelProfile).map((profile) => ({
+        ...profile,
+        apiKey: profile.apiKey ?? '',
+      }))
       if (profiles.length > 0) {
         return profiles
       }
@@ -636,6 +652,64 @@ export const useSettings = create<Settings>(() => {
     mcpModel: initialMcpModel(),
   }
 })
+
+/**
+ * Android 端启用 Keystore 保险柜后：内存仍同步持有明文供所有调用方读取，
+ * localStorage 只存密文与剥离密钥后的配置 JSON；Web 端无 Keystore，维持原有 localStorage 行为。
+ */
+const isVaultActive = isSecretVaultAvailable()
+
+const serializeProfiles = (profiles: ModelProfile[]): string =>
+  JSON.stringify(isVaultActive ? stripModelProfileSecrets(profiles) : profiles)
+
+const serializeMcpServers = (servers: McpServerConfig[]): string =>
+  JSON.stringify(isVaultActive ? stripMcpServerTokens(servers) : servers)
+
+const secretVault = createSecretVault({
+  storage: {
+    getItem: (key) => localStorage.getItem(key),
+    setItem: (key, value) => localStorage.setItem(key, value),
+    removeItem: (key) => localStorage.removeItem(key),
+  },
+  bridge: createNativeSecretBridge(),
+  getSource: () => useSettings.getState(),
+  applySecrets: (data: VaultData) => {
+    const state = useSettings.getState()
+    const modelProfiles = state.modelProfiles.map((profile) => ({
+      ...profile,
+      apiKey: data.profileKeys[profile.id] ?? '',
+    }))
+    const mcpServers = state.mcpServers.map((server) => ({
+      ...server,
+      token: data.mcpTokens[server.id],
+    }))
+    const active =
+      modelProfiles.find((profile) => profile.id === state.activeModelId) ?? modelProfiles[0]
+    useSettings.setState({
+      modelProfiles,
+      mcpServers,
+      apiKey: active?.apiKey || null,
+      voiceApiKey: data.keys.voiceApiKey ?? null,
+      searchApiKey: data.keys.searchApiKey ?? null,
+      tavilyApiKey: data.keys.tavilyApiKey ?? null,
+      braveSearchApiKey: data.keys.braveSearchApiKey ?? null,
+    })
+  },
+  onPersistError: notifySettingsWriteError,
+})
+
+const persistSecretsIfNeeded = () => {
+  if (isVaultActive) {
+    secretVault.persist()
+  }
+}
+
+/** 启动渲染前调用：解密 Keystore 密文水合进内存，并完成旧明文迁移清理。失败时抛出由入口提示。 */
+export const hydrateSecrets = async (): Promise<void> => {
+  if (isVaultActive) {
+    await secretVault.hydrate()
+  }
+}
 
 /** 简单 setter 的统一实现：写入 localStorage 后更新内存状态（与原逐个 setter 行为一致）。 */
 const makeSetter =
@@ -800,7 +874,7 @@ export const setTtsSpeed = (ttsSpeed: number) => {
 export const setAutoReadAloud = makeSetter(KEYS.autoReadAloud, 'autoReadAloud')
 
 const saveProfiles = (modelProfiles: ModelProfile[]) =>
-  write(KEYS.modelProfiles, JSON.stringify(modelProfiles))
+  write(KEYS.modelProfiles, serializeProfiles(modelProfiles))
 
 const activeFields = (profile: ModelProfile) => ({
   apiKey: profile.apiKey || null,
@@ -808,16 +882,21 @@ const activeFields = (profile: ModelProfile) => ({
   apiModel: profile.model,
 })
 
+const writeLegacyActiveApiKey = (apiKey: string | null) => {
+  write(KEYS.apiKey, isVaultActive ? null : apiKey)
+}
+
 export const setActiveModel = (id: string) => {
   const profile = useSettings.getState().modelProfiles.find((item) => item.id === id)
   if (!profile) {
     return
   }
   write(KEYS.activeModelId, id)
-  write(KEYS.apiKey, profile.apiKey || null)
+  writeLegacyActiveApiKey(profile.apiKey || null)
   write(KEYS.apiBaseUrl, profile.baseUrl)
   write(KEYS.apiModel, profile.model)
   useSettings.setState({ activeModelId: id, ...activeFields(profile) })
+  persistSecretsIfNeeded()
 }
 
 export const updateModelProfile = (id: string, patch: Partial<Omit<ModelProfile, 'id'>>) => {
@@ -828,7 +907,7 @@ export const updateModelProfile = (id: string, patch: Partial<Omit<ModelProfile,
   saveProfiles(modelProfiles)
   const active = modelProfiles.find((profile) => profile.id === state.activeModelId)
   if (active) {
-    write(KEYS.apiKey, active.apiKey || null)
+    writeLegacyActiveApiKey(active.apiKey || null)
     write(KEYS.apiBaseUrl, active.baseUrl)
     write(KEYS.apiModel, active.model)
   }
@@ -836,13 +915,14 @@ export const updateModelProfile = (id: string, patch: Partial<Omit<ModelProfile,
     modelProfiles,
     ...(active ? activeFields(active) : {}),
   })
+  persistSecretsIfNeeded()
 }
 
 export const addModelProfile = (profile: ModelProfile) => {
   const modelProfiles = [...useSettings.getState().modelProfiles, profile]
   saveProfiles(modelProfiles)
   write(KEYS.activeModelId, profile.id)
-  write(KEYS.apiKey, profile.apiKey || null)
+  writeLegacyActiveApiKey(profile.apiKey || null)
   write(KEYS.apiBaseUrl, profile.baseUrl)
   write(KEYS.apiModel, profile.model)
   useSettings.setState({
@@ -850,6 +930,7 @@ export const addModelProfile = (profile: ModelProfile) => {
     activeModelId: profile.id,
     ...activeFields(profile),
   })
+  persistSecretsIfNeeded()
 }
 
 export const removeModelProfile = (id: string) => {
@@ -863,17 +944,19 @@ export const removeModelProfile = (id: string) => {
     setActiveModel(modelProfiles[0].id)
   } else {
     useSettings.setState({ modelProfiles })
+    persistSecretsIfNeeded()
   }
 }
 
 export const setApiKey = (apiKey: string | null) => {
-  write(KEYS.apiKey, apiKey)
+  writeLegacyActiveApiKey(apiKey)
   const state = useSettings.getState()
   const modelProfiles = state.modelProfiles.map((profile) =>
     profile.id === state.activeModelId ? { ...profile, apiKey: apiKey ?? '' } : profile
   )
   saveProfiles(modelProfiles)
   useSettings.setState({ apiKey, modelProfiles })
+  persistSecretsIfNeeded()
 }
 
 export const setApiProtocol = makeSetter(KEYS.apiProtocol, 'apiProtocol')
@@ -900,17 +983,24 @@ export const setContextRecentTurns = (value: number) => {
   useSettings.setState({ contextRecentTurns })
 }
 
-export const setVoiceApiKey = makeSetter(KEYS.voiceApiKey, 'voiceApiKey', (value) => value)
+const makeSecretSetter =
+  (
+    storageKey: string,
+    field: 'voiceApiKey' | 'searchApiKey' | 'tavilyApiKey' | 'braveSearchApiKey'
+  ) =>
+  (value: string | null) => {
+    write(storageKey, isVaultActive ? null : value)
+    useSettings.setState({ [field]: value } as Pick<Settings, typeof field>)
+    persistSecretsIfNeeded()
+  }
 
-export const setSearchApiKey = makeSetter(KEYS.searchApiKey, 'searchApiKey', (value) => value)
+export const setVoiceApiKey = makeSecretSetter(KEYS.voiceApiKey, 'voiceApiKey')
 
-export const setTavilyApiKey = makeSetter(KEYS.tavilyApiKey, 'tavilyApiKey', (value) => value)
+export const setSearchApiKey = makeSecretSetter(KEYS.searchApiKey, 'searchApiKey')
 
-export const setBraveSearchApiKey = makeSetter(
-  KEYS.braveSearchApiKey,
-  'braveSearchApiKey',
-  (value) => value
-)
+export const setTavilyApiKey = makeSecretSetter(KEYS.tavilyApiKey, 'tavilyApiKey')
+
+export const setBraveSearchApiKey = makeSecretSetter(KEYS.braveSearchApiKey, 'braveSearchApiKey')
 
 export const setSearxngUrl = makeSetter(KEYS.searxngUrl, 'searxngUrl')
 
@@ -969,9 +1059,11 @@ export const setSearch = makeSetter(KEYS.search, 'search')
 export const setExpertMode = makeSetter(KEYS.expertMode, 'expertMode')
 
 export const setSiderCollapsed = makeSetter(KEYS.siderCollapsed, 'siderCollapsed')
-export const setMcpServers = makeSetter(KEYS.mcpServers, 'mcpServers', (value) =>
-  JSON.stringify(value)
-)
+export const setMcpServers = (value: McpServerConfig[]) => {
+  write(KEYS.mcpServers, serializeMcpServers(value))
+  useSettings.setState({ mcpServers: value })
+  persistSecretsIfNeeded()
+}
 export const setMcpEnabled = makeSetter(KEYS.mcpEnabled, 'mcpEnabled')
 export const setMcpModel = makeSetter(KEYS.mcpModel, 'mcpModel', (value) =>
   value ? JSON.stringify(value) : null
@@ -980,15 +1072,15 @@ export const setMcpModel = makeSetter(KEYS.mcpModel, 'mcpModel', (value) =>
 /**
  * 全量快照恢复：写入非敏感设置到 localStorage 并更新内存状态。
  * 调用方必须先用当前设置合并好 apiKey / voiceApiKey / searchApiKey / tavilyApiKey / braveSearchApiKey /
- * modelProfiles[].apiKey / mcpServers[].token；apiKey 跟随当前档案（已是本机保留的密钥），
- * 语音/搜索等独立保存的 Key localStorage 项不在此处覆盖。
+ * modelProfiles[].apiKey / mcpServers[].token；密钥在启用 Keystore 保险柜时仅入加密保险柜，
+ * 否则（Web 端）沿用原 localStorage 明文写入。
  * localStorage 写入失败时回滚已写项并抛错，避免只恢复一半设置。
  */
 export const saveRestoredSettings = (next: Settings): void => {
   const entries: Array<[string, string | null]> = [
-    [KEYS.modelProfiles, JSON.stringify(next.modelProfiles)],
+    [KEYS.modelProfiles, serializeProfiles(next.modelProfiles)],
     [KEYS.activeModelId, next.activeModelId],
-    [KEYS.apiKey, next.apiKey],
+    [KEYS.apiKey, isVaultActive ? null : next.apiKey],
     [KEYS.apiBaseUrl, next.apiBaseUrl],
     [KEYS.apiModel, next.apiModel],
     [KEYS.apiProtocol, next.apiProtocol],
@@ -1036,7 +1128,7 @@ export const saveRestoredSettings = (next: Settings): void => {
     [KEYS.search, String(next.search)],
     [KEYS.expertMode, String(next.expertMode)],
     [KEYS.siderCollapsed, String(next.siderCollapsed)],
-    [KEYS.mcpServers, JSON.stringify(next.mcpServers)],
+    [KEYS.mcpServers, serializeMcpServers(next.mcpServers)],
     [KEYS.mcpEnabled, String(next.mcpEnabled)],
     [KEYS.mcpModel, next.mcpModel ? JSON.stringify(next.mcpModel) : null],
   ]
@@ -1067,6 +1159,7 @@ export const saveRestoredSettings = (next: Settings): void => {
     throw new Error('恢复设置写入本地存储失败，已撤销本次写入', { cause: error })
   }
   useSettings.setState(next)
+  persistSecretsIfNeeded()
 }
 
 /** 移除某个 MCP 服务器时，顺带清掉指向它的模型选择。 */
