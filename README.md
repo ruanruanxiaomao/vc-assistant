@@ -47,7 +47,8 @@
 - **本地离线语音与 OCR 引擎**：内置 SenseVoice / sherpa-onnx 本地语音识别、Piper 本地语音合成与 Tesseract 离线文字识别（图片拍题转文字），录音默认不离开设备；也可切换 DeepSeek ASR/TTS 或 OpenAI 兼容 `/audio/transcriptions`、`/audio/speech`。
 - **细腻的原生交互反馈**：极光流光输入舱、发送回弹、声呐思考涟漪、液态流式光标与消息弹簧入场。
 - **Agent 工作区与工具生态**：内置文件读写、网页搜索与抓取、浏览器窗格、定时任务、MCP 客户端（多服务器注册与工具发现）；支持工具权限分级（只读 / 工作区写入 / 完整能力）、单次或会话级授权、长任务检查点恢复、专家模式与子智能体并行。
-- **考研与学术工具**：多源学术检索（OpenAlex / Crossref / arXiv / Semantic Scholar 等）与本地**论文文献库**（GB/T 7714 引用格式化）、PDF/EPUB/Word/LaTeX 文档解析生成、内置考研知识与学习技能。
+- **考研与学术工具**：多源学术检索（OpenAlex / Crossref / arXiv / Semantic Scholar 等）与本地**论文文献库**（GB/T 7714 引用格式化）、PDF/EPUB/Word/LaTeX 文档解析生成；内置按需懒加载的 `kaoyan-study-engine`（2027 整改版，66 篇参考文件、`builtinRevision: 4`：数学一/二/三 22 题结构、英语一/二题型与写作批改、2027 考情观察）。
+- **KY 词库同源匹配**：接收 KY 通过 `ky_sync_vocab` 推送的完整词库快照，提供 `match_ky_vocab` 确定性词形 / 派生 / 短语匹配，与 KY 端保持同一套匹配口径。
 - **本地速记与效率模块**：语音速记（可推送 KY 查看器）、图片 OCR（可一键推送到 KY 错题本）、会议纪要、RSS 早报与提醒预览。
 
 ## 技术栈
@@ -127,6 +128,7 @@ VC 内置本机回环 MCP Server（`http://127.0.0.1:18343/mcp`，仅监听回�
 2. 在 **KY-next** 中切回前台，自动握手并完成收件箱拉取与逐条确认（ACK）。导入队列与文件下载令牌原子落盘（`ky_bridge_store.json`），进程被杀不丢数据；文件链接 24 小时内可重复下载。
 3. **上下文无缝回跳**：VC 推送到 KY 的内容携带来源会话 `conversationId`；在 KY 查看器中选中文字点「引用到 AI」，VC 自动切回原会话并把引用填入输入框（原会话已删时降级为新对话附全文）。
 4. 在 VC「设置」中配置文本模型 API，KY 的 AI 请求即可通过本机连接器共享模型配置。
+5. **词库同源匹配**：KY 通过 `ky_sync_vocab` 推送 `vocab_dict / vocab_state / vocab_meta` 原子快照；VC 的 `match_ky_vocab` 与 KY 端使用同一套词形变化、派生、短语与停用词口径。
 
 ## 隐私与安全
 
@@ -146,7 +148,7 @@ MIT。衍生自 DeepSeek 开源的 [`chat-demo`](https://github.com/deepseek-ai/
 - **Original 30-frame straw-hat kitten mascot**: 5 AI states (idle, thinking, writing, speaking, celebrating) × 6 hand-drawn transparent sprite frames each, driven by pure CSS `steps(6)` and custom `step-end` keyframes for non-uniform 2D timing.
 - **Breathing voice orb**: Canvas 2D multi-harmonic fluid orb reacting to mic volume (cool blue listening → indigo thinking → warm gold/coral speaking).
 - **Models & offline speech**: Any OpenAI-compatible API or DeepSeek; local offline ASR/TTS (SenseVoice, sherpa-onnx, Piper) and Tesseract OCR on Android.
-- **Agent & study tools**: File/shell/web tools, MCP client, tool permission levels, checkpoints, expert sub-agents, academic search with GB/T 7714 citations, and local notes.
+- **Agent & study tools**: File/shell/web tools, MCP client, tool permission levels, checkpoints, expert sub-agents, academic search with GB/T 7714 citations, local notes, a lazily loaded 2027-rectified `kaoyan-study-engine` skill pack (66 reference files), and deterministic `match_ky_vocab` matching over KY-synced vocab snapshots.
 - **Sister project**: Pairs with [ky-next](https://github.com/ruanruanxiaomao/ky-next) over loopback MCP (`127.0.0.1:18343`) for inbox delivery with per-item ACK and conversation context jump-back.
 
 Quick start: Node.js 22+ & pnpm → `pnpm install` → `pnpm dev` (http://localhost:8090), `pnpm mock:api` for a local mock API. Build Android APK with `pnpm build`, `npx cap sync android`, then `gradlew assembleDebug` in `android/` (JDK 21).
