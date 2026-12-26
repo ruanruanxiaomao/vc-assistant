@@ -1,4 +1,3 @@
-import { isSkillWorkspacePathAllowed } from '../../skills/skills.js'
 import { useSettings } from '../../settings.js'
 import { normalizeWorkspacePath } from '../../workspacePath.js'
 import {
@@ -16,6 +15,7 @@ import {
   isSystemFilesPath,
   isPhoneFilesPath,
   canReadWorkspacePath,
+  canWriteWorkspacePath,
   rejectMountPath,
   stringListArg,
   passwordErrorToJson,
@@ -26,13 +26,6 @@ import {
   recordCreatedFile,
   writeWorkspaceFileWithChange,
 } from '../toolRuntime.js'
-
-const isWritableWorkspacePath = async (path: string) =>
-  Boolean(path) &&
-  !isSystemFilesPath(path) &&
-  !isPhoneFilesPath(path) &&
-  parseMountPath(path) === null &&
-  (await isSkillWorkspacePathAllowed(path, useSettings.getState().skillsEnabled))
 
 export const runWorkspaceTools = async (
   execution: ToolExecution
@@ -131,16 +124,7 @@ export const runWorkspaceTools = async (
       const to = normalizeWorkspacePath(args.to)
       rejectMountPath(from, '复制文件')
       rejectMountPath(to, '复制文件')
-      if (
-        !from ||
-        !to ||
-        isSystemFilesPath(from) ||
-        isPhoneFilesPath(from) ||
-        isSystemFilesPath(to) ||
-        isPhoneFilesPath(to) ||
-        !(await canReadWorkspacePath(from)) ||
-        !(await isSkillWorkspacePathAllowed(to, useSettings.getState().skillsEnabled))
-      ) {
+      if (!from || !(await canReadWorkspacePath(from)) || !(await canWriteWorkspacePath(to))) {
         throw new Error('无法复制：路径为空、属于私有授权目录或所属技能已停用')
       }
       const existing = await readWorkspaceSnapshot(to)
@@ -164,7 +148,7 @@ export const runWorkspaceTools = async (
       const to = normalizeWorkspacePath(args.to)
       rejectMountPath(from, '移动文件')
       rejectMountPath(to, '移动文件')
-      if (!from || !(await canReadWorkspacePath(from)) || !(await isWritableWorkspacePath(to))) {
+      if (!from || !(await canReadWorkspacePath(from)) || !(await canWriteWorkspacePath(to))) {
         throw new Error('无法移动：路径为空、属于私有授权/导入目录、只读挂载目录或已停用技能目录')
       }
       await approveWorkspaceChange(
@@ -179,7 +163,7 @@ export const runWorkspaceTools = async (
       requireAgentTools()
       const path = normalizeWorkspacePath(args.path)
       rejectMountPath(path, '新建目录')
-      if (!(await isWritableWorkspacePath(path))) {
+      if (!(await canWriteWorkspacePath(path))) {
         throw new Error('无法新建目录：路径为空、属于私有授权/导入目录、只读挂载目录或已停用技能目录')
       }
       await approveWorkspaceChange(
@@ -232,7 +216,7 @@ export const runWorkspaceTools = async (
           throw new Error(`打包源不存在或当前不可读取：${source}`)
         }
       }
-      if (!destZip.toLowerCase().endsWith('.zip') || !(await isWritableWorkspacePath(destZip))) {
+      if (!destZip.toLowerCase().endsWith('.zip') || !(await canWriteWorkspacePath(destZip))) {
         throw new Error('destZip 必须是可写位置下以 .zip 结尾的新路径')
       }
       const level = args.level.trim() ? Number(args.level) : undefined
@@ -258,7 +242,7 @@ export const runWorkspaceTools = async (
       if (destDir) {
         rejectMountPath(destDir, '解压到目标目录')
       }
-      if (destDir && !(await isWritableWorkspacePath(destDir))) {
+      if (destDir && !(await canWriteWorkspacePath(destDir))) {
         throw new Error('destDir 不能指向私有目录、只读挂载目录或已停用技能目录')
       }
       const defaultTarget = srcArchive.replace(/\.(tar\.gz|tgz|tar\.xz|7z|tar|gz|zip)$/i, '')
@@ -312,14 +296,14 @@ export const runWorkspaceTools = async (
         if (!from || isSystemFilesPath(from) || isPhoneFilesPath(from) || !(await canReadWorkspacePath(from))) {
           throw new Error(`无法读取工作区源路径：${fromPath}`)
         }
-        if (mode === 'move' && !(await isWritableWorkspacePath(from))) {
+        if (mode === 'move' && !(await canWriteWorkspacePath(from))) {
           throw new Error('移动模式下源目录不可写：' + fromPath)
         }
       }
       if (toScope === 'workspace') {
         const to = normalizeWorkspacePath(toPath)
         rejectMountPath(to, '跨区写入')
-        if (!(await isWritableWorkspacePath(to))) {
+        if (!(await canWriteWorkspacePath(to))) {
           throw new Error('目标路径不可写（不能是私有目录、只读挂载或已停用技能目录）：' + toPath)
         }
       }
@@ -388,11 +372,7 @@ export const runWorkspaceTools = async (
       if (!path || !path.toLowerCase().endsWith('.pdf')) {
         throw new Error('PDF 路径必须是非空的工作区相对 .pdf 路径')
       }
-      if (
-        isSystemFilesPath(path) ||
-        isPhoneFilesPath(path) ||
-        !(await isSkillWorkspacePathAllowed(path, useSettings.getState().skillsEnabled))
-      ) {
+      if (!(await canWriteWorkspacePath(path))) {
         throw new Error('无法在授权文件、手机导入目录或已停用技能中生成 PDF')
       }
       const title = args.title.trim()
@@ -432,12 +412,7 @@ export const runWorkspaceTools = async (
       }
       const path = normalizeWorkspacePath(args.path)
       rejectMountPath(path, '生成文档')
-      if (
-        !path ||
-        isSystemFilesPath(path) ||
-        isPhoneFilesPath(path) ||
-        !(await isSkillWorkspacePathAllowed(path, useSettings.getState().skillsEnabled))
-      ) {
+      if (!path || !(await canWriteWorkspacePath(path))) {
         throw new Error('无法在私有授权目录、手机导入目录或已停用技能中生成文档')
       }
       const title = args.title.trim()

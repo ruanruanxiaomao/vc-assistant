@@ -8,6 +8,7 @@ import org.json.JSONObject;
 
 import java.io.BufferedReader;
 import java.io.BufferedWriter;
+import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
@@ -18,6 +19,8 @@ import java.io.PipedOutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.StandardCopyOption;
 import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
@@ -38,6 +41,8 @@ public class LocalAiServer extends NanoHTTPD {
     private static final String JSON = "application/json; charset=utf-8";
     private static final String SSE = "text/event-stream; charset=utf-8";
     private static final long MAX_REQUEST_BODY_BYTES = 10L * 1024 * 1024;
+    private static final long MAX_KY_VOCAB_SYNC_BYTES = 3L * 1024 * 1024;
+    private static final Object KY_VOCAB_LOCK = new Object();
 
     private volatile String baseUrl = "";
     private volatile String apiKey = "";
@@ -720,6 +725,160 @@ public class LocalAiServer extends NanoHTTPD {
         return toolText(text).put("isError", true);
     }
 
+    /* ── KY 词库快照同步：静态词典按 dictVersion 协商，动态 SRS 状态增量写入 imports/ky-next/ ── */
+
+    public interface KyVocabSyncedListener {
+        void onVocabSynced(JSONObject event);
+    }
+
+    private static volatile KyVocabSyncedListener vocabSyncedListener;
+
+    public static void setKyVocabSyncedListener(KyVocabSyncedListener listener) {
+        vocabSyncedListener = listener;
+    }
+
+    private static void emitVocabSynced(JSONObject event) {
+        KyVocabSyncedListener listener = vocabSyncedListener;
+        if (listener == null) {
+            return;
+        }
+        try {
+            listener.onVocabSynced(event);
+        } catch (Exception error) {
+            Log.w(TAG, "词库同步事件转发失败", error);
+        }
+    }
+
+    private static JSONObject parseJsonObjectArgument(String text, String label) {
+        try {
+            return new JSONObject(text);
+        } catch (Exception error) {
+            throw new IllegalArgumentException(label + " 不是合法 JSON 对象");
+        }
+    }
+
+    private static JSONObject readVocabMeta(File metaFile) {
+        if (!metaFile.isFile()) {
+            return null;
+        }
+        try {
+            return new JSONObject(new String(
+                    Files.readAllBytes(metaFile.toPath()), StandardCharsets.UTF_8));
+        } catch (Exception error) {
+            Log.w(TAG, "词库元信息损坏，将要求重新上传词典", error);
+            return null;
+        }
+    }
+
+    static void writeKyVocabFileAtomically(File target, String content) throws IOException {
+        File parent = target.getParentFile();
+        if (parent != null && !parent.exists() && !parent.mkdirs()) {
+            throw new IOException("无法创建词库快照目录");
+        }
+        File temp = new File(parent, target.getName() + ".tmp");
+        Files.write(temp.toPath(), content.getBytes(StandardCharsets.UTF_8));
+        try {
+            try {
+                Files.move(temp.toPath(), target.toPath(),
+                        StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+            } catch (java.nio.file.AtomicMoveNotSupportedException error) {
+                Files.move(temp.toPath(), target.toPath(), StandardCopyOption.REPLACE_EXISTING);
+            }
+        } finally {
+            Files.deleteIfExists(temp.toPath());
+        }
+    }
+
+    /** 单测入口：按 KY 协议校验并原子落盘 vocab_dict/state/meta，返回工具结果 JSON。 */
+    static JSONObject syncKyVocab(File workspaceRoot, JSONObject args) throws Exception {
+        synchronized (KY_VOCAB_LOCK) {
+            String dictVersion = args.optString("dictVersion", "").trim();
+            if (dictVersion.isEmpty()) {
+                throw new IllegalArgumentException("缺少 dictVersion 参数");
+            }
+            String stateJson = args.optString("stateJson", "");
+            if (stateJson.trim().isEmpty()) {
+                throw new IllegalArgumentException("缺少 stateJson 参数");
+            }
+            JSONObject state = parseJsonObjectArgument(stateJson, "stateJson");
+            if (!(state.opt("srs") instanceof JSONObject)) {
+                throw new IllegalArgumentException("stateJson 缺少 srs 对象");
+            }
+            if (!(state.opt("fav") instanceof JSONArray)) {
+                throw new IllegalArgumentException("stateJson 缺少 fav 数组");
+            }
+            String stateSyncedAt = state.optString("syncedAt", "").trim();
+            if (stateSyncedAt.isEmpty()) {
+                throw new IllegalArgumentException("stateJson 缺少 syncedAt");
+            }
+            int trackedCount = state.getJSONObject("srs").length();
+
+            File dir = new File(workspaceRoot, "imports/ky-next");
+            File metaFile = new File(dir, "vocab_meta.json");
+            File dictFile = new File(dir, "vocab_dict.json");
+            File stateFile = new File(dir, "vocab_state.json");
+            JSONObject oldMeta = readVocabMeta(metaFile);
+            String oldVersion = oldMeta == null ? "" : oldMeta.optString("dictVersion", "");
+            boolean hadDict = dictFile.isFile() && !oldVersion.isEmpty();
+
+            if (args.optBoolean("checkOnly", false)) {
+                boolean needDict = !hadDict || !dictVersion.equals(oldVersion);
+                return new JSONObject().put("ok", true).put("needDict", needDict)
+                        .put("dictVersion", oldVersion);
+            }
+
+            String dictJson = args.optString("dictJson", "");
+            long syncBytes = dictJson.getBytes(StandardCharsets.UTF_8).length
+                    + stateJson.getBytes(StandardCharsets.UTF_8).length;
+            if (syncBytes > MAX_KY_VOCAB_SYNC_BYTES) {
+                throw new IllegalArgumentException("词库同步包超过 3MB 上限");
+            }
+            JSONObject dict = null;
+            if (!dictJson.trim().isEmpty()) {
+                dict = parseJsonObjectArgument(dictJson, "dictJson");
+                if (dict.optJSONArray("words") == null
+                        || !(dict.opt("inflections") instanceof JSONObject)
+                        || dict.optJSONArray("stopwords") == null
+                        || dict.optJSONArray("simGroups") == null
+                        || dict.optJSONArray("synGroups") == null) {
+                    throw new IllegalArgumentException(
+                            "dictJson 缺少 words/inflections/stopwords/simGroups/synGroups");
+                }
+            }
+
+            boolean updatedDict = dict != null;
+            int wordCount = updatedDict
+                    ? dict.getJSONArray("words").length()
+                    : (oldMeta == null ? 0 : oldMeta.optInt("wordCount", 0));
+            String nextVersion = updatedDict ? dictVersion : oldVersion;
+            boolean dictReady = updatedDict || (hadDict && dictVersion.equals(oldVersion));
+            if (updatedDict) {
+                writeKyVocabFileAtomically(dictFile, dictJson);
+            }
+            writeKyVocabFileAtomically(stateFile, stateJson);
+            if (updatedDict || oldMeta != null) {
+                JSONObject meta = new JSONObject()
+                        .put("dictVersion", nextVersion)
+                        .put("stateSyncedAt", stateSyncedAt)
+                        .put("wordCount", wordCount)
+                        .put("trackedCount", trackedCount);
+                writeKyVocabFileAtomically(metaFile, meta.toString());
+            }
+            JSONObject event = new JSONObject()
+                    .put("dictVersion", nextVersion)
+                    .put("stateSyncedAt", stateSyncedAt)
+                    .put("wordCount", wordCount)
+                    .put("trackedCount", trackedCount)
+                    .put("updatedDict", updatedDict);
+            emitVocabSynced(event);
+            return new JSONObject()
+                    .put("ok", true)
+                    .put("needDict", !dictReady)
+                    .put("dictVersion", nextVersion)
+                    .put("trackedCount", trackedCount);
+        }
+    }
+
     private static JSONObject mcpTool(String name, String description, boolean readOnly,
                                       String... required) throws Exception {
         JSONObject properties = new JSONObject();
@@ -745,6 +904,15 @@ public class LocalAiServer extends NanoHTTPD {
                     .put("description", "目标模块提示，auto 表示由 KY 自动识别"));
             properties.put("openImmediately", new JSONObject().put("type", "boolean")
                     .put("description", "导入后是否立即跳转打开（默认 true；false 则静默导入并提示）"));
+        } else if (name.equals("ky_sync_vocab")) {
+            properties.put("dictVersion", new JSONObject().put("type", "string")
+                    .put("description", "KY 静态词库版本号；版本未变时只需上传 stateJson"));
+            properties.put("dictJson", new JSONObject().put("type", "string")
+                    .put("description", "静态词典包 JSON（words/inflections/stopwords/simGroups/synGroups），仅版本变化时上传"));
+            properties.put("stateJson", new JSONObject().put("type", "string")
+                    .put("description", "动态 SRS 状态包 JSON（syncedAt/srs/fav）"));
+            properties.put("checkOnly", new JSONObject().put("type", "boolean")
+                    .put("description", "为 true 时仅探测服务端 dictVersion，返回 needDict，不落盘"));
         } else if (name.equals("inbox_ack")) {
             properties.put("ids", new JSONObject().put("type", "array")
                     .put("items", new JSONObject().put("type", "string"))
@@ -784,6 +952,9 @@ public class LocalAiServer extends NanoHTTPD {
                 .put(mcpTool("ky_quote",
                         "把 KY 中选中的内容引用送到 VC 的对应会话输入框（会话不存在时退化为新对话并附全文）",
                         false, "markdown"))
+                .put(mcpTool("ky_sync_vocab",
+                        "把 KY 词库快照同步到 VC 工作区 imports/ky-next/：静态词典按 dictVersion 协商传一次，动态 SRS 状态增量推送",
+                        false, "dictVersion", "stateJson"))
                 .put(mcpTool("inbox_push",
                         "把一条内容投递到 KY 收件箱（KY 侧拉取后决定导入板块）",
                         false, "content"))
@@ -832,6 +1003,19 @@ public class LocalAiServer extends NanoHTTPD {
                     android.util.Log.w("LocalAiServer", "拉起 VC 接收引用失败，已保留待消费引用", launchError);
                 }
                 return toolText("引用已送达 VC 并拉起原会话输入框。");
+            }
+            case "ky_sync_vocab": {
+                if (appContext == null) {
+                    return toolError("工作区不可用");
+                }
+                try {
+                    JSONObject result = syncKyVocab(WorkspaceFileStore.root(appContext), args);
+                    return toolText(result.toString());
+                } catch (IllegalArgumentException invalid) {
+                    return toolError(invalid.getMessage());
+                } catch (Exception failure) {
+                    return toolError("词库同步失败: " + failure.getMessage());
+                }
             }
             case "inbox_push": {
                 String content = args.optString("content", "");

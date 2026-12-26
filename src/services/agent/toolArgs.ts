@@ -68,6 +68,7 @@ const REQUIRED: Record<string, string[]> = {
   add_mcp_server: ['name', 'url'],
   save_reading: ['title', 'content'],
   publish_ky_reader: ['headline', 'paragraphs'],
+  match_ky_vocab: ['text'],
   publish_ky_json: ['title', 'json'],
   web_search: ['query'],
   academic_search: ['query'],
@@ -93,6 +94,7 @@ const NUMBERS: Record<string, Record<string, NumberRule>> = {
   run_shell_command: { timeoutMs: { min: 1000, max: 60_000, fallback: 15_000 } },
   search_web_images: { limit: { min: 1, max: 20, fallback: 5 } },
   academic_search: { limit: { min: 1, max: 20, fallback: 10 } },
+  match_ky_vocab: { maxWords: { min: 0, max: 500, fallback: 120 } },
   search_chat_history: { limit: { min: 1, max: 10, fallback: 5 } },
   list_installed_apps: { limit: { min: 1, max: 50, fallback: 20 } },
   download_web_resource: {
@@ -116,6 +118,7 @@ const NUMBERS: Record<string, Record<string, NumberRule>> = {
 }
 
 const ENUMS: Record<string, Record<string, string[]>> = {
+  match_ky_vocab: { mode: ['smart', 'weak', 'unmastered', 'all'] },
   list_archive: { charset: ['auto', 'utf-8', 'gb18030'] },
   publish_ky_json: {
     targetModule: [

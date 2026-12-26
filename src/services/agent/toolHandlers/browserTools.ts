@@ -1,5 +1,6 @@
 import { sanitizeUntrusted, spotlightUntrusted } from '../../security/untrusted.js'
 import { normalizeWorkspacePath } from '../../workspacePath.js'
+import { validatePublicHttpUrl } from '../../../utils/url.js'
 import {
   actBrowserPane,
   closeBrowserPane,
@@ -24,6 +25,26 @@ import {
   rejectMountPath,
 } from '../toolRuntime.js'
 
+// 与 WorkspacePreviewServer.PORT / registerPreview 签发的随机令牌预览 URL 保持一致。
+const WORKSPACE_PREVIEW_URL = /^http:\/\/127\.0\.0\.1:18346\/preview\/[0-9a-f-]{36}$/i
+
+export const normalizeBrowserUrl = (value: string): string => {
+  const trimmed = value.trim()
+  if (/^[a-z][a-z0-9+.-]*:/i.test(trimmed) && !/^https?:\/\//i.test(trimmed)) {
+    throw new Error('只支持 http:// 或 https:// 地址')
+  }
+  const url = /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`
+  try {
+    validatePublicHttpUrl(url)
+    return url
+  } catch (error) {
+    if (WORKSPACE_PREVIEW_URL.test(url)) {
+      return url
+    }
+    throw error
+  }
+}
+
 export const runBrowserTools = async (
   execution: ToolExecution
 ): Promise<string | undefined> => {
@@ -36,10 +57,6 @@ export const runBrowserTools = async (
     case 'browser_act':
     case 'browser_close': {
       requireBrowserControl()
-      const normalizeBrowserUrl = (value: string) => {
-        const trimmed = value.trim()
-        return /^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`
-      }
       const withAiBusy = withBrowserBusy
       if (name === 'browser_open') {
         const state = await withAiBusy('打开页面', () =>

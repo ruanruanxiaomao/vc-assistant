@@ -139,9 +139,20 @@ export const isPhoneFilesPath = (path: string) => {
   return normalized === 'phone-files' || normalized.startsWith('phone-files/')
 }
 
+const isPrivateWorkspacePath = (path: string) =>
+  isSystemFilesPath(path) || isPhoneFilesPath(path) || parseMountPath(path) !== null
+
 export const canReadWorkspacePath = async (path: string) => {
   // 私有授权/手机导入目录只能通过专用工具访问，通用文件工具永久排除，不能靠开关绕过。
-  if (isSystemFilesPath(path) || isPhoneFilesPath(path) || parseMountPath(path) !== null) {
+  if (isPrivateWorkspacePath(path)) {
+    return false
+  }
+  return isSkillWorkspacePathAllowed(path, useSettings.getState().skillsEnabled)
+}
+
+/** 写、移、建目录、打包等操作共用的可写范围；空路径与只读挂载不放行。 */
+export const canWriteWorkspacePath = async (path: string) => {
+  if (!path || isPrivateWorkspacePath(path)) {
     return false
   }
   return isSkillWorkspacePathAllowed(path, useSettings.getState().skillsEnabled)
@@ -357,11 +368,7 @@ export const writeWorkspaceFileWithChange = async (
   context: AgentToolContext
 ) => {
   rejectMountPath(path, '写入文件')
-  if (
-    isSystemFilesPath(path) ||
-    isPhoneFilesPath(path) ||
-    !(await isSkillWorkspacePathAllowed(path, useSettings.getState().skillsEnabled))
-  ) {
+  if (!(await canWriteWorkspacePath(path))) {
     throw new Error('无法写入：授权文件/手机导入文件由用户管理，或所属技能已停用')
   }
   if (content.length > 1_000_000) {

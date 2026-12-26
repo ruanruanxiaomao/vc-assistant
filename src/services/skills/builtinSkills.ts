@@ -18,17 +18,19 @@ export const DEPRECATED_BUILTIN_SKILLS = [
   'ky-next-connector',
   'response-craft',
   'answer-preferences',
+  'glass-html-page',
 ]
 
 export const SKILL_ALIASES: Record<string, string> = {
   'web-resource-download': 'web-research-and-fetch',
   'agent-reach-web-search': 'web-research-and-fetch',
   'ky-next-connector': 'ky-study-bridge',
+  'glass-html-page': 'html-design-craft',
 }
 
 const KAOYAN_KY_ROUTING = `# 考研产物输出路由（优先遵守）
 
-- 英语阅读、外刊精读、真题文章精讲、长难句文章训练：整理为逐句双语 \`paragraphs\`（每句 en/cn，可带 vocab/syntax），优先调用 \`publish_ky_reader\` 直送 KY 精读。
+- 英语阅读、外刊精读、真题文章精讲、长难句文章训练：先调用 \`match_ky_vocab\` 查出用户本人的 KY 错词、收藏词与今日待复习词并在解析中优先点名提醒，再整理为逐句双语 \`paragraphs\`（每句 en/cn，可带 vocab/syntax），按需调用 \`publish_ky_reader\` 直送 KY 精读。
 - 数学题目、错题归档、英语作文/范文库：整理为对应模块的 JSON，优先调用 \`publish_ky_json\` 并指定正确的 \`targetModule\`；生成前先用 \`read_file\` 读取 \`skills/ky-study-bridge/references/ky-schemas.md\` 核对字段。
 - 复习规划、方法论长文、估分复盘等 Markdown 长文：按本技能产物规范写入工作区，再用 \`save_reading\` 或 \`send_file_to_ky\` 推送到 KY。
 - 详细字段与投递约束见 \`ky-study-bridge\` 技能；不要把旧版手工 JSON 导入流程当成唯一方式。`
@@ -76,7 +78,8 @@ export const BUILTIN_SKILLS: BuiltinSkill[] = [
   {
     name: 'ky-study-bridge',
     description:
-      '通过本机 MCP 通道在 VC-assistant 与 KY 学习台（app v2）之间双向同步学习数据与文档。当用户要求导入 KY 导出包、把生成内容发送到 KY、制作可在 KY 精读打开的双语文章、生成数学题库/错题本/作文/词库/课表 JSON，或推送 Markdown/HTML/PDF/EPUB 到 KY 查看器时使用（即使用户只说「发到 KY」「做成精读」「放进错题本」也适用）。不要用于纯工作区普通文件管理或与 KY 无关的通用 JSON 编写。',
+      '通过本机 MCP 通道在 VC-assistant 与 KY 学习台（app v2）之间双向同步学习数据与文档。当用户要求导入 KY 导出包、把生成内容发送到 KY、制作可在 KY 精读打开的双语文章、生成数学题库/错题本/作文/词库/课表 JSON，或推送 Markdown/HTML/PDF/EPUB 到 KY 查看器时使用（即使用户只说「发到 KY」「做成精读」「放进错题本」也适用）。不要用于纯工作区普通文件管理或与 KY 无关的通用 JSON 编写；也用于对照 KY 词库筛查英文文章中的考研词/错词/收藏词。',
+    builtinRevision: 2,
     instructions: `# KY 学习台双向 MCP 连接器
 
 VC 与 KY 通过本机 MCP（Streamable HTTP \`127.0.0.1:18343/mcp\` 与实时投递回执）互联，不再使用旧版分享通道。
@@ -87,6 +90,7 @@ VC 与 KY 通过本机 MCP（Streamable HTTP \`127.0.0.1:18343/mcp\` 与实时�
 - **发送已有工作区文件（.json/.md/.txt/.html/.pdf/.epub）**：调用 \`send_file_to_ky({ path })\`；JSON 会自动预检并按模块路由。
 - **保存长文笔记并同步 KY**：调用 \`save_reading\`。
 - **把 KY 导出的数据导入 VC**：调用 \`import_ky_bundle\`（先 \`dryRun=true\` 预览条数，用户确认后再正式导入；资料落到固定镜像目录 \`imports/ky-next/\`，闪卡进入本地闪卡库）。
+- **对照 KY 词库筛词 / 统计文章生词与错词**：直接调用 \`match_ky_vocab({ text, mode, maxWords, includeRelations })\`；若返回 \`available: false\` 或 \`isV2Dict: false\`，提示用户在 KY「词库记忆 → 右上角 ⋯ 菜单（或数据与曲线）」点击「同步词库到 VC」。
 
 ## 2. 硬约束
 1. 严禁把 PDF/EPUB 当 JSON 导入；文档精读只接收原文件经 \`send_file_to_ky\` 投递。
@@ -121,14 +125,18 @@ VC 与 KY 通过本机 MCP（Streamable HTTP \`127.0.0.1:18343/mcp\` 与实时�
 
 ## 5. vocab（词库进度）与 schedule（课表）
 - \`vocab\`：\`{ srs, revlog, fav, newlog }\`（仅导入已有词表的学习进度，不创建新词条）。
-- \`schedule\`：课程必填 \`name\`、\`weekday\`（1–7）、\`periods\`、\`weeks\`，可选 \`room\`、\`teacher\`、\`type\`；整包可带 \`semester\` 与 \`week1Monday\`。`,
+- \`schedule\`：课程必填 \`name\`、\`weekday\`（1–7）、\`periods\`、\`weeks\`，可选 \`room\`、\`teacher\`、\`type\`；整包可带 \`semester\` 与 \`week1Monday\`。
+
+## 6. \`ky_sync_vocab\` 实时快照同步（MCP）
+- KY 通过 \`ky_sync_vocab\` 推送 \`imports/ky-next/vocab_dict.json\` + \`vocab_state.json\` + \`vocab_meta.json\` 三份原子落盘快照，并在 VC 侧触发 \`kyVocabSynced\` 事件失效内存缓存。
+- \`vocab_dict.json\` 包含 \`words / inflections / dualRole / variants / derivations / phrases / simGroups / synGroups / stopwords\`；\`dictVersion\` 以 \`ky-vocab-v2-\` 开头表示完整 v2 词典（含派生/变体/短语），旧版 v1 快照会在 \`match_ky_vocab\` 返回 \`isV2Dict: false\` 与 \`warning\`，提示重新同步。`,
     },
   },
   {
     name: 'kaoyan-study-engine',
     description:
       '考研数英全科命题研究与备考教练引擎。当用户提到考研、数学一/二/三、英语一/二、六级、出题组卷、真题解析、长难句精读、作文批改、错题诊断、复习规划或估分时使用。按学科护栏输出高质量解析，并优先将英文精读、题库、错题与范文以结构化 JSON 推送到 KY 学习台，长篇规划与复盘存为 Markdown。不要用于非考研的学术论文撰写或软件开发任务。',
-    builtinRevision: 2,
+    builtinRevision: 3,
     loadContent: () =>
       import('./builtinKaoyan.js').then((mod) => ({
         instructions: `${KAOYAN_KY_ROUTING}\n\n${mod.BUILTIN_KAOYAN_INSTRUCTIONS}`,
@@ -170,7 +178,7 @@ VC 与 KY 通过本机 MCP（Streamable HTTP \`127.0.0.1:18343/mcp\` 与实时�
   {
     name: 'mini-app-craft',
     description:
-      '小软件、小工具、脚本与前后端项目的最小化整洁开发、调试与代码审查工作流。当用户要求写小软件、做小项目、修 Bug、重构简化代码、审查改动，或强调「别过度设计」「简洁实现」「最小改动」时使用。强制先读现状再动手、拒绝顺手重构与过度抽象，并在声称完成前执行新鲜验证。不要用于纯概念问答、文档润色或仅需单文件静态展示页的请求（单页展示改用 glass-html-page）。',
+      '小软件、小工具、脚本与前后端项目的最小化整洁开发、调试与代码审查工作流。当用户要求写小软件、做小项目、修 Bug、重构简化代码、审查改动，或强调「别过度设计」「简洁实现」「最小改动」时使用。强制先读现状再动手、拒绝顺手重构与过度抽象，并在声称完成前执行新鲜验证。不要用于纯概念问答、文档润色或仅需单文件静态展示页的请求（单页展示改用 html-design-craft）。',
     instructions: `# 小项目与最小整洁代码工作流
 
 ## 1. 动手前：先看清再动刀
@@ -181,7 +189,7 @@ VC 与 KY 通过本机 MCP（Streamable HTTP \`127.0.0.1:18343/mcp\` 与实时�
 - **最小改动**：只改与当前任务直接相关的代码，不顺手格式化无关文件、不重命名无关变量。
 - **拒绝过度抽象**：同一段逻辑未出现三次不强行抽公共框架；能用标准库或项目已有依赖解决的绝不引入新包。
 - **禁止静默吞错**：不写空 \`catch {}\` 掩盖异常，明确返回可读错误或向上抛出。
-- **交互前端单页**：若目标是一个可离线打开的单文件 HTML 工具或可视化页面，联动读取 \`glass-html-page\` 技能并按其规范输出。
+- **交互前端单页**：若目标是一个可离线打开的单文件 HTML 工具或可视化页面，联动读取 \`html-design-craft\` 技能并按其规范输出。
 
 ## 3. 交付门禁（无验证不宣称完成）
 完成编码或修改前，必须 \`read_file\` 读取 \`skills/mini-app-craft/references/verification-gate.md\`，逐项核对调用点与运行证据；未实际运行验证的部分必须如实说明，不得声称「已通过」。`,
@@ -197,85 +205,14 @@ VC 与 KY 通过本机 MCP（Streamable HTTP \`127.0.0.1:18343/mcp\` 与实时�
     },
   },
   {
-    name: 'glass-html-page',
+    name: 'html-design-craft',
     description:
-      '生成高质感暖纸/雾蓝风格的单文件离线 HTML 交互页面（内联 CSS 与原生 JS）。仅在用户明确要求生成 HTML、网页、交互页面、可视化小工具或单页报告时使用。不要用于普通聊天回复、短摘要、代码片段或纯 Markdown 笔记。',
-    instructions: `# 单文件离线 HTML 交互页面
-
-## 1. 先判断是否真需要 HTML
-仅在需要空间布局、交互探索、可视化看板或用户明确要求网页时使用；普通说明、对比表和笔记坚持用 Markdown。
-
-## 2. 硬约束
-1. **单文件零外链**：CSS/JS 全部内联，不引 CDN、外链字体或外链图片；图标用内联 SVG，图表用原生 SVG/CSS/Canvas。
-2. **体积与沙箱兼容**：建议 <300KB；KY 在独立源（\`127.0.0.1:18345\`）iframe 中打开页面，**禁止访问 \`window.parent\` / \`top\`**，刷新后必须能从默认状态恢复，不把 \`localStorage\` 当持久化主库。
-3. **无模糊层级**：KY 跨源 iframe 会禁用 \`backdrop-filter\` 防止整块不绘制，**严禁依赖 \`backdrop-filter: blur(...)\` 表达层级**；统一用半透明浅底 + 1px 柔白描边 + 顶部高光 + 轻量暖阴影实现通透纸感层次。
-4. **移动与平板优先**：包含 viewport meta、窄屏无横向溢出（表格包 \`overflow-x: auto\`）、触控目标 ≥44px、按钮带 \`:focus-visible\`、支持 \`prefers-reduced-motion\`、对比度 ≥4.5:1。
-
-## 3. 生成与交付流程
-1. 调用 \`read_file\` 读取 \`skills/glass-html-page/references/skeleton.html\` 获取完整样式 Token 与页面骨架（暖纸铜红 / 雾蓝石灰二选一）。
-2. 用 \`generate_document({ format: 'html', path, content })\` 写入工作区。
-3. 若工具清单中有 \`preview_workspace_html\` 与 \`browser_console\` / \`browser_screenshot\`，先打开预览确认无报错、无白屏/溢出再交付；否则如实说明未浏览器实测。
-4. 用户要在 KY 查看时调用 \`send_file_to_ky({ path })\`。`,
-    extraFiles: {
-      'references/skeleton.html': `<!doctype html>
-<html lang="zh-CN">
-<head>
-<meta charset="utf-8" />
-<meta name="viewport" content="width=device-width,initial-scale=1" />
-<title>页面标题</title>
-<style>
-  :root {
-    /* 默认：暖纸铜红（与 KY 一致）；数据/工具页可换雾蓝：--paper:#eef1f4; --ink:#1f252b; --accent:#3f6b8a; --accent-ink:#31566f */
-    --paper:#f4f0e7; --card-bg:rgba(255,253,248,.92); --card-border:rgba(255,255,255,.85);
-    --ink:#26221c; --ink-soft:#4d463b; --sub:#6b6254; --line:rgba(120,100,70,.16);
-    --accent:#a8503f; --accent-ink:#8a3f31; --accent-soft:rgba(168,80,63,.10);
-    --ambient-1:rgba(214,178,148,.38); --ambient-2:rgba(186,196,182,.32);
-    --radius-control:11px; --radius-card:18px; --ease-out:cubic-bezier(.22,.61,.36,1);
-  }
-  *{box-sizing:border-box}
-  html{background:var(--paper)}
-  body{margin:0;min-height:100vh;color:var(--ink);font:15px/1.75 "PingFang SC","HarmonyOS Sans SC","Microsoft YaHei",sans-serif;-webkit-font-smoothing:antialiased}
-  body::before{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;
-    background:radial-gradient(52rem 34rem at 8% -12%,var(--ambient-1),transparent 62%),
-               radial-gradient(44rem 30rem at 96% 4%,var(--ambient-2),transparent 60%)}
-  .page{width:min(960px,100%);margin:0 auto;padding:28px 20px 56px}
-  .eyebrow{font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:var(--sub)}
-  h1{margin:6px 0 10px;font-family:"Noto Serif CJK SC","Songti SC",Georgia,serif;font-size:clamp(26px,4vw,38px);line-height:1.2}
-  .lede{margin:0 0 24px;max-width:62ch;color:var(--ink-soft)}
-  .surface{border:1px solid var(--card-border);border-radius:var(--radius-card);background:var(--card-bg);
-    box-shadow:inset 0 1px 0 rgba(255,255,255,.9),0 4px 18px rgba(62,48,28,.06)}
-  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px}
-  .card{padding:20px;transition:transform .18s var(--ease-out),box-shadow .18s var(--ease-out)}
-  .card:hover{transform:translateY(-2px);box-shadow:inset 0 1px 0 #fff,0 12px 28px rgba(58,44,24,.10)}
-  .btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:44px;padding:8px 18px;
-    border-radius:var(--radius-control);border:1px solid var(--line);background:var(--card-bg);color:var(--ink);font:inherit;cursor:pointer}
-  .btn:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-  .btn.primary{border-color:transparent;color:#fffdf8;background:var(--accent)}
-  .tag{display:inline-block;padding:2px 9px;border-radius:999px;background:var(--accent-soft);color:var(--accent-ink);font-size:12px}
-  .note{margin-top:18px;padding:10px 14px;border-left:3px solid var(--accent);border-radius:0 10px 10px 0;background:var(--accent-soft);color:var(--ink-soft);font-size:13px}
-  @media (max-width:560px){.page{padding:20px 14px 44px}}
-  @media (prefers-reduced-motion:reduce){*,*::before,*::after{transition-duration:.01ms!important;transform:none!important}}
-</style>
-</head>
-<body>
-<main class="page">
-  <p class="eyebrow">KY · 交互页面</p>
-  <h1>页面标题</h1>
-  <p class="lede">一句话说明这个页面用来做什么。</p>
-  <section class="grid">
-    <article class="surface card"><span class="tag">标签</span><p id="out">内容区</p></article>
-  </section>
-  <p style="margin-top:20px"><button class="btn primary" id="act" type="button">主操作</button></p>
-  <p class="note">单文件离线页面，状态仅保存在本次打开期间。</p>
-</main>
-<script>
-  document.getElementById('act')?.addEventListener('click', () => {
-    const out = document.getElementById('out')
-    if (out) out.textContent = '已更新'
-  })
-</script>
-</body>
-</html>`,
-    },
+      '高审美单文件离线 HTML 页面设计技能：按题材从暖纸报刊、瑞士 Bento、暗黑工坊、精密蓝图、轻新粗野、静谧自然 6 种视觉原型路由，内置 8 套 WCAG 校验色板、4 种差异化布局与按钮微交互词典，零外链、移动优先。当用户明确要求生成 HTML、网页、交互页面、可视化看板、数据报告或单页小工具时使用。不要用于普通聊天回复、短摘要、纯 Markdown 笔记或已有前端项目的常规功能修改。',
+    builtinRevision: 5,
+    loadContent: () =>
+      import('./builtinHtmlCraft.js').then((mod) => ({
+        instructions: mod.BUILTIN_HTML_CRAFT_INSTRUCTIONS,
+        extraFiles: mod.BUILTIN_HTML_CRAFT_FILES,
+      })),
   },
 ]

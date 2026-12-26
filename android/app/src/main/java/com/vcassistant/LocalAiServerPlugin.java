@@ -55,22 +55,34 @@ public class LocalAiServerPlugin extends Plugin {
         super.load();
         LocalAiServer.setKyDeliveryReceiptListener(event -> {
             try {
-                JSObject payload = new JSObject();
-                java.util.Iterator<String> keys = event.keys();
-                while (keys.hasNext()) {
-                    String key = keys.next();
-                    payload.put(key, event.opt(key));
-                }
-                notifyListeners("kyDeliveryReceipt", payload);
+                notifyListeners("kyDeliveryReceipt", toJSObject(event));
             } catch (Exception error) {
                 android.util.Log.w("LocalAiServerPlugin", "投递回执转发失败", error);
             }
         });
+        LocalAiServer.setKyVocabSyncedListener(event -> {
+            try {
+                notifyListeners("kyVocabSynced", toJSObject(event));
+            } catch (Exception error) {
+                android.util.Log.w("LocalAiServerPlugin", "词库同步事件转发失败", error);
+            }
+        });
+    }
+
+    private static JSObject toJSObject(JSONObject event) throws Exception {
+        JSObject payload = new JSObject();
+        java.util.Iterator<String> keys = event.keys();
+        while (keys.hasNext()) {
+            String key = keys.next();
+            payload.put(key, event.opt(key));
+        }
+        return payload;
     }
 
     @Override
     protected void handleOnDestroy() {
         LocalAiServer.setKyDeliveryReceiptListener(null);
+        LocalAiServer.setKyVocabSyncedListener(null);
         super.handleOnDestroy();
     }
 

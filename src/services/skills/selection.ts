@@ -1,10 +1,11 @@
 import { create } from 'zustand'
 import { DEPRECATED_BUILTIN_SKILLS, SKILL_ALIASES } from './builtinSkills.js'
+import { hasUserOverride } from './skills.js'
 
 const STORAGE_KEY = 'vc-assistant:selected-skills'
 export const DRAFT_SESSION_KEY = '__draft__'
 
-const normalizeSelected = (values: unknown): string[] => {
+export const normalizeSelected = (values: unknown): string[] => {
   if (!Array.isArray(values)) {
     return []
   }
@@ -13,8 +14,9 @@ const normalizeSelected = (values: unknown): string[] => {
     if (typeof item !== 'string') {
       continue
     }
-    const next = SKILL_ALIASES[item] ?? item
-    if (DEPRECATED_BUILTIN_SKILLS.includes(next)) {
+    const userOwned = hasUserOverride(item)
+    const next = userOwned ? item : (SKILL_ALIASES[item] ?? item)
+    if (!userOwned && DEPRECATED_BUILTIN_SKILLS.includes(next)) {
       continue
     }
     normalized.add(next)

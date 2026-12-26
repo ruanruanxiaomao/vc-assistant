@@ -258,6 +258,146 @@ public class LocalAiServerHostTest {
         }
     }
 
+    private static org.json.JSONObject kyStateJson(String syncedAt, int tracked) throws Exception {
+        org.json.JSONObject srs = new org.json.JSONObject();
+        for (int i = 0; i < tracked; i += 1) {
+            srs.put("word" + i, new org.json.JSONObject().put("s", 1)
+                    .put("due", "2026-01-01").put("lapses", 0));
+        }
+        return new org.json.JSONObject()
+                .put("syncedAt", syncedAt)
+                .put("srs", srs)
+                .put("fav", new org.json.JSONArray());
+    }
+
+    private static org.json.JSONObject kyDictJson() throws Exception {
+        return new org.json.JSONObject()
+                .put("words", new org.json.JSONArray().put(new org.json.JSONArray()
+                        .put("adapt").put("适应；改编").put(100)))
+                .put("inflections", new org.json.JSONObject())
+                .put("stopwords", new org.json.JSONArray())
+                .put("simGroups", new org.json.JSONArray())
+                .put("synGroups", new org.json.JSONArray());
+    }
+
+    @Test
+    public void kySyncVocabNegotiatesDictThenPushesStateIncrementally() throws Exception {
+        java.io.File root = java.nio.file.Files.createTempDirectory("ky-vocab-sync").toFile();
+        try {
+            java.util.List<org.json.JSONObject> events = new java.util.ArrayList<>();
+            LocalAiServer.setKyVocabSyncedListener(events::add);
+            org.json.JSONObject probe = LocalAiServer.syncKyVocab(root, new org.json.JSONObject()
+                    .put("dictVersion", "ky-vocab-1")
+                    .put("stateJson", kyStateJson("2026-01-01T00:00:00Z", 1).toString()));
+            assertTrue("首次没有词典时必须要求上传说 dict", probe.getBoolean("needDict"));
+
+            org.json.JSONObject full = LocalAiServer.syncKyVocab(root, new org.json.JSONObject()
+                    .put("dictVersion", "ky-vocab-1")
+                    .put("dictJson", kyDictJson().toString())
+                    .put("stateJson", kyStateJson("2026-01-01T00:00:00Z", 1).toString()));
+            assertFalse(full.getBoolean("needDict"));
+            assertEquals(1, full.getInt("trackedCount"));
+            java.io.File dir = new java.io.File(root, "imports/ky-next");
+            assertTrue(new java.io.File(dir, "vocab_dict.json").isFile());
+            assertTrue(new java.io.File(dir, "vocab_state.json").isFile());
+            org.json.JSONObject meta = new org.json.JSONObject(new String(
+                    java.nio.file.Files.readAllBytes(new java.io.File(dir, "vocab_meta.json").toPath()),
+                    java.nio.charset.StandardCharsets.UTF_8));
+            assertEquals("ky-vocab-1", meta.getString("dictVersion"));
+            assertEquals(1, meta.getInt("wordCount"));
+            assertEquals(1, meta.getInt("trackedCount"));
+
+            long dictModified = new java.io.File(dir, "vocab_dict.json").lastModified();
+            org.json.JSONObject stateOnly = LocalAiServer.syncKyVocab(root, new org.json.JSONObject()
+                    .put("dictVersion", "ky-vocab-1")
+                    .put("stateJson", kyStateJson("2026-01-02T00:00:00Z", 2).toString()));
+            assertFalse("版本一致且未带 dictJson 时不能要求重传词典", stateOnly.getBoolean("needDict"));
+            assertEquals(2, stateOnly.getInt("trackedCount"));
+            assertEquals("state-only 同步不应重写静态词典", dictModified,
+                    new java.io.File(dir, "vocab_dict.json").lastModified());
+
+            org.json.JSONObject check = LocalAiServer.syncKyVocab(root, new org.json.JSONObject()
+                    .put("dictVersion", "ky-vocab-1")
+                    .put("stateJson", kyStateJson("2026-01-03T00:00:00Z", 2).toString())
+                    .put("checkOnly", true));
+            assertFalse(check.getBoolean("needDict"));
+            org.json.JSONObject changed = LocalAiServer.syncKyVocab(root, new org.json.JSONObject()
+                    .put("dictVersion", "ky-vocab-2")
+                    .put("stateJson", kyStateJson("2026-01-03T00:00:00Z", 2).toString())
+                    .put("checkOnly", true));
+            assertTrue("版本变化时 checkOnly 必须提示需要新词典", changed.getBoolean("needDict"));
+
+            assertEquals(3, events.size());
+            assertTrue(events.get(1).getBoolean("updatedDict"));
+            assertFalse(events.get(2).getBoolean("updatedDict"));
+            assertEquals(2, events.get(2).getInt("trackedCount"));
+            for (java.io.File file : dir.listFiles()) {
+                assertFalse("同步后不应残留 .tmp 文件", file.getName().endsWith(".tmp"));
+            }
+        } finally {
+            LocalAiServer.setKyVocabSyncedListener(null);
+            deleteTree(root);
+        }
+    }
+
+    @Test
+    public void kySyncVocabRejectsInvalidPayloads() throws Exception {
+        java.io.File root = java.nio.file.Files.createTempDirectory("ky-vocab-invalid").toFile();
+        try {
+            expectIllegalArgument(() -> LocalAiServer.syncKyVocab(root, new org.json.JSONObject()
+                    .put("stateJson", kyStateJson("2026-01-01T00:00:00Z", 0).toString())), "dictVersion");
+            expectIllegalArgument(() -> LocalAiServer.syncKyVocab(root, new org.json.JSONObject()
+                    .put("dictVersion", "v1")), "stateJson");
+            expectIllegalArgument(() -> LocalAiServer.syncKyVocab(root, new org.json.JSONObject()
+                    .put("dictVersion", "v1").put("stateJson", "not-json")), "stateJson");
+            expectIllegalArgument(() -> LocalAiServer.syncKyVocab(root, new org.json.JSONObject()
+                    .put("dictVersion", "v1").put("stateJson", "{\"syncedAt\":\"x\"}")), "srs");
+            expectIllegalArgument(() -> LocalAiServer.syncKyVocab(root, new org.json.JSONObject()
+                    .put("dictVersion", "v1")
+                    .put("stateJson", kyStateJson("x", 0).toString())
+                    .put("dictJson", "{\"words\":[]}")), "dictJson");
+            StringBuilder huge = new StringBuilder("{\"syncedAt\":\"x\",\"srs\":{},\"fav\":[],\"padding\":\"");
+            while (huge.length() < 3_200_000) {
+                huge.append("xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx");
+            }
+            huge.append("\"}");
+            expectIllegalArgument(() -> LocalAiServer.syncKyVocab(root, new org.json.JSONObject()
+                    .put("dictVersion", "v1").put("stateJson", huge.toString())), "3MB");
+        } finally {
+            deleteTree(root);
+        }
+    }
+
+    private static void expectIllegalArgument(ThrowingRunnable action, String keyword) {
+        try {
+            action.run();
+            org.junit.Assert.fail("应拒绝非法词库同步包");
+        } catch (IllegalArgumentException expected) {
+            assertTrue("错误信息应包含 " + keyword + "，实际: " + expected.getMessage(),
+                    expected.getMessage() != null && expected.getMessage().contains(keyword));
+        } catch (Exception other) {
+            org.junit.Assert.fail("应抛出 IllegalArgumentException，实际: " + other);
+        }
+    }
+
+    private interface ThrowingRunnable {
+        void run() throws Exception;
+    }
+
+    private static void deleteTree(java.io.File file) {
+        if (file == null || !file.exists()) {
+            return;
+        }
+        java.io.File[] children = file.listFiles();
+        if (children != null) {
+            for (java.io.File child : children) {
+                deleteTree(child);
+            }
+        }
+        //noinspection ResultOfMethodCallIgnored
+        file.delete();
+    }
+
     private static String awaitSocketText(java.io.ByteArrayOutputStream socketOut, String needle) throws Exception {
         long deadline = System.currentTimeMillis() + 2_000L;
         String text = "";

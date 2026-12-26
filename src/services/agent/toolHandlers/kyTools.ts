@@ -22,6 +22,7 @@ import { getFlashcardsSnapshot, saveFlashcards } from '../../flashcards/store.js
 import { useKyDeliveryStore } from '../../bridge/kyDeliveryStore.js'
 import { AgentTools } from '../agentToolsPlugin.js'
 import { readUrl } from '../pageReader.js'
+import { matchKyVocabInWorkspace } from '../../connectors/kyVocabMatcher.js'
 import type { ToolExecution } from '../toolRuntime.js'
 import {
   requireAgentTools,
@@ -339,6 +340,17 @@ export const runKyTools = async (execution: ToolExecution): Promise<string | und
           ? '已保存到工作区 reading/ 并投递到 KY 收件箱；KY 打开或切回前台时会拉取到「AI 导入」里供阅读。'
           : '已保存到工作区，但投递 KY 收件箱失败：如实告诉用户失败原因，可稍后用 send_file_to_ky 重发。',
       })
+    }
+    case 'match_ky_vocab': {
+      requireAgentTools()
+      const requestedMax = Number(args.maxWords ?? '120')
+      const mode = (args.mode || 'smart') as 'smart' | 'weak' | 'unmastered' | 'all'
+      const result = await matchKyVocabInWorkspace(args.text, {
+        mode,
+        maxWords: Number.isFinite(requestedMax) ? requestedMax : 120,
+        includeRelations: args.includeRelations !== 'false',
+      })
+      return JSON.stringify(result)
     }
     case 'read_url':
       return readUrl(args.url, signal)

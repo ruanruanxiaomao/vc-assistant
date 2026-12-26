@@ -38,6 +38,7 @@ const READONLY_TOOLS = new Set([
   'academic_search',
   'web_search',
   'import_ky_bundle',
+  'match_ky_vocab',
   'list_archive',
 ])
 

@@ -70,6 +70,12 @@ const loadState = (): Record<string, SkillState> => {
   }
 }
 
+/** 仅把显式记录为非内置来源的技能视为用户自建/导入，避免别名重定向覆盖它。 */
+export const hasUserOverride = (name: string): boolean => {
+  const source = loadState()[name]?.source
+  return source !== undefined && source !== 'builtin'
+}
+
 const saveState = (state: Record<string, SkillState>) => {
   try {
     localStorage.setItem(STATE_KEY, JSON.stringify(state))
@@ -388,6 +394,9 @@ export const readSkill = async (name: string) => {
   return skill
 }
 
+const serializeSkill = (name: string, description: string, instructions: string) =>
+  `---\nname: ${name}\ndescription: ${JSON.stringify(description)}\n---\n\n${instructions.trim()}\n`
+
 export const createSkill = async ({
   name,
   description,
@@ -403,7 +412,7 @@ export const createSkill = async ({
   if (!instructions.trim()) {
     throw new Error('技能指令不能为空')
   }
-  const raw = `---\nname: ${name}\ndescription: ${JSON.stringify(description)}\n---\n\n${instructions.trim()}\n`
+  const raw = serializeSkill(name, description, instructions)
   const parsed = parseSkillMarkdown(raw)
   await writeWorkspaceFile(`${SKILLS_ROOT}/${parsed.name}/SKILL.md`, raw)
   registerState(parsed.name, { source, installedAt: Date.now(), enabled: true })
@@ -436,7 +445,7 @@ export const ensureBuiltinSkills = async () => {
   for (const skill of BUILTIN_SKILLS) {
     const lazy = skill.loadContent
     const hash = lazy
-      ? `builtin-rev:${skill.builtinRevision ?? 1}`
+      ? `builtin-rev:${skill.builtinRevision ?? 1}:${hashText(skill.description)}`
       : hashText(
           `${skill.description}\n${skill.instructions ?? ''}\n${Object.entries(skill.extraFiles ?? {})
             .map(([path, content]) => `${path}:${content}`)
@@ -453,18 +462,19 @@ export const ensureBuiltinSkills = async () => {
     const content = lazy
       ? await lazy()
       : { instructions: skill.instructions ?? '', extraFiles: skill.extraFiles ?? {} }
-    await createSkill({
-      name: skill.name,
-      description: skill.description,
-      instructions: content.instructions,
-      source: 'builtin',
-    })
+    await writeWorkspaceFile(
+      `${SKILLS_ROOT}/${skill.name}/SKILL.md`,
+      serializeSkill(skill.name, skill.description, content.instructions)
+    )
     for (const [relativePath, fileContent] of Object.entries(content.extraFiles)) {
       await writeWorkspaceFile(`${SKILLS_ROOT}/${skill.name}/${relativePath}`, fileContent)
     }
-    const fresh = loadState()
-    fresh[skill.name] = { ...fresh[skill.name], source: 'builtin', builtinHash: hash }
-    saveState(fresh)
+    registerState(skill.name, {
+      source: 'builtin',
+      installedAt: Date.now(),
+      enabled: true,
+      builtinHash: hash,
+    })
   }
   if (removedDeprecated) {
     notifySkillsUpdated()

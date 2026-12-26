@@ -58,6 +58,26 @@ export const knowledgeTools: AgentToolDefinition[] = [
     ['headline', 'paragraphs']
   ),
   defineTool(
+    'match_ky_vocab',
+    'Deterministically match a pasted English article against the KY vocabulary snapshot synced by the KY learning app. Returns only the matched KY words/phrases with SRS tiers (wrong/fav/due/learning/new/mastered), Chinese meanings, exam frequency, and optional similar-word/ synonym relations. Use before generating an annotated intensive-reading HTML or vocabulary report; never guess KY matches by yourself. If no snapshot is available the result explains how to sync from KY.',
+    {
+      text: { type: 'string', description: 'Raw English article text to scan' },
+      mode: {
+        type: 'string',
+        description: 'smart | weak | unmastered | all (default smart)',
+      },
+      maxWords: {
+        type: 'number',
+        description: 'Max matched vocabulary lemmas to return, 0-500 (0 means unlimited), default 120',
+      },
+      includeRelations: {
+        type: 'boolean',
+        description: 'Attach KY similar-word and synonym relation groups (default true)',
+      },
+    },
+    ['text']
+  ),
+  defineTool(
     'publish_ky_json',
     'Validate a structured JSON payload for KY (or generic JSON for the KY Markdown viewer), archive it under ky-exports/, and push it to KY via MCP with targetModule routing. Use targetModule=auto to auto-detect from JSON shape.',
     {

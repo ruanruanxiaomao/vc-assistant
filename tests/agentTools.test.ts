@@ -96,6 +96,7 @@ test('full agent catalog preserves tool visibility and order', () => {
       'import_ky_bundle',
       'send_file_to_ky',
       'publish_ky_reader',
+      'match_ky_vocab',
       'publish_ky_json',
       'save_reading',
       'read_url',

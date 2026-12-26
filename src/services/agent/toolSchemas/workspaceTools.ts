@@ -68,9 +68,12 @@ export const workspaceTools: AgentToolDefinition[] = [
     'stat_file',
     'Check whether a file or directory exists in the agent workspace and return its type, size and modification time. Use this before reading a large file or when list_files output is too long.',
     {
-      path: { type: 'string', description: 'Workspace-relative path, empty string for root' },
+      path: {
+        type: 'string',
+        description: 'Optional workspace-relative path; omit or empty string for root',
+      },
     },
-    ['path']
+    []
   ),
   defineTool(
     'append_to_file',

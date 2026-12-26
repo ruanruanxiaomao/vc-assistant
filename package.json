@@ -9,7 +9,7 @@
     "dev": "rspack serve -c rspack.config.ts",
     "build": "cross-env NODE_ENV=production rspack build -c rspack.config.ts",
     "type": "tsc -p tsconfig.json",
-    "test": "tsx --test tests/memory.test.ts tests/preferenceOptions.test.ts tests/toolArgs.test.ts tests/kyNext.test.ts tests/url.test.ts tests/compaction.test.ts tests/epub.test.ts tests/agentTools.test.ts tests/expertMode.test.ts tests/repetition.test.ts tests/workspacePaths.test.ts tests/expertContext.test.ts tests/academicSearch.test.ts tests/agentCheckpoints.test.ts tests/fullSnapshot.test.ts tests/mcpClient.test.ts tests/toolPermissions.test.ts tests/searchRouter.test.ts tests/academicDocuments.test.ts tests/references.test.ts tests/kyPayload.test.ts tests/kyDeliveryProtocol.test.ts tests/skills.test.ts tests/tokenEstimate.test.ts tests/secretVault.test.ts",
+    "test": "tsx --test tests/memory.test.ts tests/preferenceOptions.test.ts tests/toolArgs.test.ts tests/kyNext.test.ts tests/url.test.ts tests/compaction.test.ts tests/epub.test.ts tests/agentTools.test.ts tests/expertMode.test.ts tests/repetition.test.ts tests/workspacePaths.test.ts tests/expertContext.test.ts tests/academicSearch.test.ts tests/agentCheckpoints.test.ts tests/fullSnapshot.test.ts tests/mcpClient.test.ts tests/toolPermissions.test.ts tests/searchRouter.test.ts tests/academicDocuments.test.ts tests/references.test.ts tests/kyPayload.test.ts tests/kyDeliveryProtocol.test.ts tests/skills.test.ts tests/tokenEstimate.test.ts tests/secretVault.test.ts tests/agentStream.test.ts tests/kyVocabMatcher.test.ts",
     "lint": "oxlint src tests rspack.config.ts",
     "format": "oxfmt --write .",
     "cap:sync": "pnpm build && cap sync android",

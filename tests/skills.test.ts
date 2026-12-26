@@ -5,6 +5,7 @@ import {
   AUTOLOAD_BUILTIN_SKILLS,
   BUILTIN_SKILLS,
   DEPRECATED_BUILTIN_SKILLS,
+  SKILL_ALIASES,
 } from '../src/services/skills/builtinSkills.js'
 
 const files = new Map<string, string>()
@@ -95,7 +96,7 @@ test('builtin skills use progressive disclosure metadata and clean content', asy
   assert.equal(AUTOLOAD_BUILTIN_SKILLS.size, 0)
   assert.deepEqual(BUILTIN_SKILLS.map((skill) => skill.name).sort(), [
     'academic-paper-workflow',
-    'glass-html-page',
+    'html-design-craft',
     'kaoyan-study-engine',
     'ky-study-bridge',
     'mini-app-craft',
@@ -111,7 +112,10 @@ test('builtin skills use progressive disclosure metadata and clean content', asy
     const texts = [skill.description, content.instructions, ...Object.values(content.extraFiles)]
     for (const text of texts) {
       assert.doesNotMatch(text, /C:\\Users\\OYC|显式 Intent|\bIntent\b/)
-      assert.doesNotMatch(text, /web-resource-download|agent-reach-web-search|ky-next-connector/)
+      assert.doesNotMatch(
+        text,
+        /web-resource-download|agent-reach-web-search|ky-next-connector|glass-html-page/
+      )
     }
   }
 })
@@ -121,6 +125,7 @@ test('ensureBuiltinSkills installs references and only cleans deprecated builtin
     'web-resource-download',
     'response-craft',
     'ky-next-connector',
+    'glass-html-page',
     'custom-skill',
   ]) {
     files.set(`skills/${name}/SKILL.md`, SKILL_HEADER(name))
@@ -131,6 +136,7 @@ test('ensureBuiltinSkills installs references and only cleans deprecated builtin
       'web-resource-download': { source: 'builtin', enabled: true, builtinHash: 'old' },
       'response-craft': { source: 'builtin', enabled: true, builtinHash: 'old' },
       'ky-next-connector': { source: 'manual', enabled: true },
+      'glass-html-page': { source: 'builtin', enabled: true, builtinHash: 'old' },
       'custom-skill': { source: 'manual', enabled: true },
     })
   )
@@ -141,6 +147,7 @@ test('ensureBuiltinSkills installs references and only cleans deprecated builtin
         'web-resource-download',
         'ky-next-connector',
         'response-craft',
+        'glass-html-page',
         'academic-paper-workflow',
       ],
     })
@@ -178,9 +185,134 @@ test('ensureBuiltinSkills installs references and only cleans deprecated builtin
   const { useSkillSelection } = await import('../src/services/skills/selection.js')
   assert.deepEqual(useSkillSelection.getState().selected.s1, [
     'web-research-and-fetch',
-    'ky-study-bridge',
+    'ky-next-connector',
+    'html-design-craft',
     'academic-paper-workflow',
   ])
+  assert.equal(SKILL_ALIASES['glass-html-page'], 'html-design-craft')
+})
+
+test('旧名别名不会劫持用户自建的同名技能', async () => {
+  const { normalizeSelected } = await import('../src/services/skills/selection.js')
+
+  storage.set(
+    'vc-assistant:skills-state',
+    JSON.stringify({ 'glass-html-page': { source: 'manual', enabled: true } })
+  )
+  assert.deepEqual(normalizeSelected(['glass-html-page']), ['glass-html-page'])
+
+  storage.set(
+    'vc-assistant:skills-state',
+    JSON.stringify({ 'glass-html-page': { source: 'builtin', enabled: true } })
+  )
+  assert.deepEqual(normalizeSelected(['glass-html-page']), ['html-design-craft'])
+
+  storage.clear()
+  assert.deepEqual(normalizeSelected(['ky-next-connector']), ['ky-study-bridge'])
+})
+
+test('html-design-craft lazy loads palettes, layouts and motion references', async () => {
+  const skill = BUILTIN_SKILLS.find((item) => item.name === 'html-design-craft')
+  assert.ok(skill?.loadContent, 'html-design-craft should lazy load its content')
+  assert.ok(
+    skill.description.length >= 170 && skill.description.length <= 210,
+    `html-design-craft 描述应控制在 170–210 字: ${skill.description.length}`
+  )
+  assert.ok(skill.builtinRevision, '懒加载内置技能需要 builtinRevision 以触发内容升级')
+  const content = await loadedContent(skill)
+  assert.deepEqual(Object.keys(content.extraFiles).sort(), [
+    'references/layouts.md',
+    'references/motion-and-controls.md',
+    'references/palettes.md',
+    'references/vocab-reader.md',
+  ])
+  const all = [content.instructions, ...Object.values(content.extraFiles)].join('\n')
+  for (const archetype of [
+    '暖纸报刊',
+    '瑞士 Bento',
+    '暗黑工坊',
+    '精密蓝图',
+    '轻新粗野',
+    '静谧自然',
+  ]) {
+    assert.ok(content.instructions.includes(archetype), `missing archetype: ${archetype}`)
+  }
+  for (const palette of [
+    'warm-paper',
+    'mist-slate',
+    'oat-caramel',
+    'sage-calm',
+    'swiss-press',
+    'cream-cobalt',
+    'obsidian-amber',
+    'midnight-cyan',
+  ]) {
+    assert.ok(all.includes(`[data-palette="${palette}"]`), `missing palette: ${palette}`)
+  }
+  assert.ok(content.extraFiles['references/layouts.md'].includes('Editorial Flow'))
+  assert.ok(content.extraFiles['references/layouts.md'].includes('Guided Steps / Timeline'))
+  assert.ok(content.extraFiles['references/motion-and-controls.md'].includes('linear('))
+  assert.ok(content.extraFiles['references/vocab-reader.md'].includes('ky-vocab-data'))
+  assert.ok(content.extraFiles['references/vocab-reader.md'].includes('TreeWalker'))
+  const readerScript = content.extraFiles['references/vocab-reader.md'].match(
+    /<script>\s*([\s\S]*?)\s*<\/script>/
+  )
+  assert.ok(readerScript, 'vocab-reader template should embed a highlighter script')
+  assert.doesNotThrow(() => new Function(readerScript[1]), 'highlighter script must parse as JS')
+  assert.ok(content.instructions.includes('match_ky_vocab'))
+  assert.ok(content.instructions.includes('prefers-reduced-motion'))
+  assert.ok(content.instructions.includes('backdrop-filter'))
+  assert.ok(content.instructions.includes('read_file'))
+  const vocabReader = content.extraFiles['references/vocab-reader.md'] || ''
+  assert.ok(vocabReader.includes('matchKind'))
+  assert.ok(vocabReader.includes('relatedTracked'))
+  assert.ok(vocabReader.includes('altLemmas'))
+  assert.equal(skill.builtinRevision, 5)
+  assert.equal(BUILTIN_SKILLS.find((item) => item.name === 'kaoyan-study-engine')?.builtinRevision, 3)
+  assert.equal(BUILTIN_SKILLS.find((item) => item.name === 'ky-study-bridge')?.builtinRevision, 2)
+  assert.ok(!('references/skeleton.html' in content.extraFiles))
+})
+
+test('懒加载内置技能仅改描述也会重装 SKILL.md', async () => {
+  files.clear()
+  storage.clear()
+  const skill = BUILTIN_SKILLS.find((item) => item.name === 'html-design-craft')
+  assert.ok(skill)
+  const original = skill.description
+  try {
+    await skills.ensureBuiltinSkills()
+    assert.ok(files.get('skills/html-design-craft/SKILL.md')?.includes(original))
+    skill.description = `${original}（描述升级测试）`
+    await skills.ensureBuiltinSkills()
+    assert.ok(files.get('skills/html-design-craft/SKILL.md')?.includes('（描述升级测试）'))
+  } finally {
+    skill.description = original
+  }
+})
+
+test('skills-updated 不会在参考文件写完前触发', async () => {
+  files.clear()
+  storage.clear()
+  const partialEvents: number[] = []
+  Object.defineProperty(globalThis, 'window', {
+    configurable: true,
+    value: {
+      dispatchEvent: () => {
+        if (
+          files.has('skills/html-design-craft/SKILL.md') &&
+          !files.has('skills/html-design-craft/references/palettes.md')
+        ) {
+          partialEvents.push(files.size)
+        }
+      },
+    },
+  })
+  try {
+    await skills.ensureBuiltinSkills()
+    assert.deepEqual(partialEvents, [])
+  } finally {
+    delete (globalThis as { window?: unknown }).window
+  }
 })
 
 test('内置技能默认不常驻正文且常驻元数据有预算上限', () => {

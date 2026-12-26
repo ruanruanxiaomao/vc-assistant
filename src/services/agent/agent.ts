@@ -89,7 +89,7 @@ export const GLOBAL_RESPONSE_GUIDANCE = `## 回答呈现与风格偏好
 - 不确定时明确说「推测 / 需核实 / 取决于」；不编造数据、论文、链接、年份或引用。用户明确指定格式或已保存的长期偏好优先于默认值。
 - Markdown：长回答用 ## / ###，避免 #；对比、参数、方案用表格，步骤用编号列表，代码/命令/配置放带语言标识的代码块；数学公式行内 $...$、独立 $$...$$；列表最多两层，重点适度加粗，不用加粗代替结构，不堆 emoji。
 - 聊天区可渲染语义提示块：仅在区分证据强度或限制时使用独占一行的 > [!结论] / > [!已证实] / > [!证据] / > [!初步证据] / > [!来源] / > [!注意] / > [!局限]，不要把推测标成已证实或当装饰堆砌。
-- 来源尽量可点击：重要事实、数据、论文、机构附 Markdown 链接并写清名称；本地工作区资料用「[来源: 路径]」。流程图/时间线按需用 mermaid，数据趋势或对比（至少 3 个数据点）用 chart，配图只用真实可访问图片；完整 HTML 页面仅在用户明确需要或 Markdown 明显不够时按 glass-html-page 技能生成并验证。
+- 来源尽量可点击：重要事实、数据、论文、机构附 Markdown 链接并写清名称；本地工作区资料用「[来源: 路径]」。流程图/时间线按需用 mermaid，数据趋势或对比（至少 3 个数据点）用 chart，配图只用真实可访问图片；完整 HTML 页面仅在用户明确需要或 Markdown 明显不够时按 html-design-craft 技能生成并验证。
 - 回答风格偏好选项：每个对话最多一次，仅在用户开始会持续/重复的输出类型且当前无已确认偏好、询问调整风格但未明确长期生效、或刚给出风格反馈时，在最终回答最末尾附严格 JSON 的 preference-options 代码块。格式为：\`\`\`preference-options
 {"question":"简短具体问题（≤60字）","options":[{"label":"短选项（≤16字）","memory":"回答风格：可执行的长期偏好（≤100字）"}]}
 \`\`\`；options 为 2–4 项且推荐项放第一，支持多选时写独立维度。块前不要写「以下是选项」等话术，正文里不要重复选项文字，纯 Markdown 外不要再包其他内容。不要用 ask_user 询问可选偏好，不要自己调 remember_memory 保存这些选项卡选项，也不要在用户确认前声称已保存；简单事实、闲聊、一次性短任务、用户说「直接回答」或本对话已出现选项块时不要输出。用户明确说「以后 / 每次 / 默认 / 一直…」时按新偏好回答，可按记忆工具说明保存；客户端会在用户点选并确认后写入长期记忆。`
@@ -514,69 +514,93 @@ export type AgentToolTraceEntry = {
 const AGENT_TRACE_RESULT_CHARS = 1_600
 const AGENT_TRACE_MAX_ENTRIES = 16
 
-/**
- * OpenAI 兼容 Agent 循环：模型可以连续调用搜索、网页和文件工具，
- * 工具结果会回传给模型继续推理，直到给出最终回答或达到轮数上限。
- */
-export async function* streamAgentChat(
-  config: {
-    baseUrl: string
-    apiKey: string
-    model: string
-    sessionId?: string
-    maxContextTokens?: number
-    contextStrategy?: 'compress' | 'truncate'
-    maxRounds?: number
-    /** 回复 id；达到轮次上限时用保存工具调用检查点。 */
-    checkpointId?: string
-    /** 用户点击“继续生成”时从检查点恢复。 */
-    resumeCheckpoint?: boolean
-    /** 续做时带上上一轮已保存的工具记录。 */
-    initialTrace?: AgentToolTraceEntry[]
-    /** 仅允许该集合里的工具，用于子智能体等受限执行场景。 */
-    allowedToolNames?: ReadonlySet<string>
-    /** 每执行完一个工具就回传完整工具记录，供下一轮对话继续使用。 */
-    onAgentTrace?: (trace: AgentToolTraceEntry[]) => void
-    /** search_study_notes 命中后回传结构化知识库来源。 */
-    onKnowledgeCitations?: (citations: KnowledgeCitation[]) => void
-    /** 会话中已有的任务清单，续做时继续沿用。 */
-    initialTodos?: AgentTodoItem[]
-    /** update_todo 更新清单后回传。 */
-    onTodos?: (todos: AgentTodoItem[]) => void
-    /** 取出用户在流式中插入的新指令，在下一轮注入。 */
-    takeSteering?: () => string[]
-    onContextUsage?: (usage: ContextUsage) => void
-  },
-  body: {
-    system: string
-    messages: MessageParam[]
-    thinking?: boolean
-    thinkingLevel?: ThinkingLevel
-    reasoningMode?: ReasoningMode
-    search?: boolean
-    memory?: boolean
-    skills?: boolean
-    fullAgent?: boolean
-  },
-  toolContext: Omit<AgentToolContext, 'searchEnabled'>,
+type AgentStreamConfig = {
+  baseUrl: string
+  apiKey: string
+  model: string
+  sessionId?: string
+  maxContextTokens?: number
+  contextStrategy?: 'compress' | 'truncate'
+  maxRounds?: number
+  /** 回复 id；达到轮次上限时用保存工具调用检查点。 */
+  checkpointId?: string
+  /** 用户点击“继续生成”时从检查点恢复。 */
+  resumeCheckpoint?: boolean
+  /** 续做时带上上一轮已保存的工具记录。 */
+  initialTrace?: AgentToolTraceEntry[]
+  /** 仅允许该集合里的工具，用于子智能体等受限执行场景。 */
+  allowedToolNames?: ReadonlySet<string>
+  /** 每执行完一个工具就回传完整工具记录，供下一轮对话继续使用。 */
+  onAgentTrace?: (trace: AgentToolTraceEntry[]) => void
+  /** search_study_notes 命中后回传结构化知识库来源。 */
+  onKnowledgeCitations?: (citations: KnowledgeCitation[]) => void
+  /** 会话中已有的任务清单，续做时继续沿用。 */
+  initialTodos?: AgentTodoItem[]
+  /** update_todo 更新清单后回传。 */
+  onTodos?: (todos: AgentTodoItem[]) => void
+  /** 取出用户在流式中插入的新指令，在下一轮注入。 */
+  takeSteering?: () => string[]
+  onContextUsage?: (usage: ContextUsage) => void
+}
+
+type AgentRequestBody = {
+  system: string
+  messages: MessageParam[]
+  thinking?: boolean
+  thinkingLevel?: ThinkingLevel
+  reasoningMode?: ReasoningMode
+  search?: boolean
+  memory?: boolean
+  skills?: boolean
+  fullAgent?: boolean
+}
+
+type AgentStreamState = {
+  nextIndex: number
+  lastUsage: ReturnType<typeof toMessageUsage>
+  textIndex: number | null
+  reasoningIndex: number | null
+  assistantText: string
+  assistantReasoning: string
+  lastRepetitionCheck: number
+  toolCalls: Map<number, ToolCall>
+  finishReason: string | null
+  sawDone: boolean
+}
+
+type AgentStreamSession = {
+  config: AgentStreamConfig
   signal: AbortSignal
-): AsyncGenerator<MessageStreamEvent> {
-  throwIfAborted(signal)
-  const reasoning = await resolveReasoning({
-    model: config.model,
-    baseUrl: config.baseUrl,
-    apiProtocol: 'openai',
-    level: body.thinkingLevel ?? (body.thinking ? 'medium' : 'off'),
-    mode: body.reasoningMode,
-    toolsEnabled: true,
-  })
-  const requestedRounds = config.maxRounds ?? DEFAULT_MAX_ROUNDS
-  const maxRounds =
-    requestedRounds === 0
-      ? Number.POSITIVE_INFINITY
-      : Number.isFinite(requestedRounds)
-        ? Math.max(1, Math.floor(requestedRounds))
-        : DEFAULT_MAX_ROUNDS
+  maxRounds: number
+  tools: ReturnType<typeof getAgentTools>
+  reasoning: Awaited<ReturnType<typeof resolveReasoning>>
+  messages: AgentMessage[]
+  state: AgentStreamState
+  runtimeContext: AgentToolContext
+  trace: AgentToolTraceEntry[]
+  todos: AgentTodoItem[]
+  todosChanged: boolean
+  pendingModelImages: Array<{ dataUrl: string; note: string }>
+}
+
+type ToolCallDelta = NonNullable<Delta['tool_calls']>[number]
+
+const resolveMaxRounds = (requestedRounds?: number) => {
+  if (requestedRounds === undefined) {
+    return DEFAULT_MAX_ROUNDS
+  }
+  if (requestedRounds === 0) {
+    return Number.POSITIVE_INFINITY
+  }
+  return Number.isFinite(requestedRounds)
+    ? Math.max(1, Math.floor(requestedRounds))
+    : DEFAULT_MAX_ROUNDS
+}
+
+const resolveAgentTools = (
+  allowedToolNames: ReadonlySet<string> | undefined,
+  body: Pick<AgentRequestBody, 'search' | 'memory' | 'skills' | 'fullAgent'>
+) => {
   const fullAgent = body.fullAgent ?? true
   const catalogTools = getAgentTools(
     body.search ?? false,
@@ -584,12 +608,20 @@ export async function* streamAgentChat(
     body.skills ?? false,
     fullAgent
   )
-  const tools = config.allowedToolNames
-    ? catalogTools.filter((tool) => config.allowedToolNames?.has(tool.function.name))
+  const tools = allowedToolNames
+    ? catalogTools.filter((tool) => allowedToolNames.has(tool.function.name))
     : catalogTools
   const toolNames = new Set(tools.map((tool) => tool.function.name))
   const hasTool = (name: string) => toolNames.has(name)
   const pickTools = (...names: string[]) => names.filter(hasTool)
+  return { tools, toolNames, hasTool, pickTools, fullAgent }
+}
+
+const buildFullAgentInstructions = (
+  fullAgent: boolean,
+  hasTool: (name: string) => boolean,
+  pickTools: (...names: string[]) => string[]
+): string => {
   const chunkReaders = pickTools('read_file', 'read_authorized_file', 'read_phone_document')
   const memoryTools = pickTools(
     'remember_memory',
@@ -614,8 +646,7 @@ export async function* streamAgentChat(
     'list_scheduled_tasks',
     'cancel_scheduled_task'
   )
-  // 提示词必须与实际下发的工具清单同源，否则模型会调用被开关裁掉的工具。
-  const fullAgentInstructions = fullAgent
+  return fullAgent
     ? [
         hasTool('web_search') ? '- 搜索结果不足时，请调整关键词继续搜索，不要直接假装找到。' : null,
         hasTool('academic_search')
@@ -634,7 +665,7 @@ export async function* streamAgentChat(
           ? '- 要求 DOCX、XLSX、PPTX、EPUB、CSV、TXT、Markdown、HTML、JSON 或 LaTeX（tex）文件时，必须使用 generate_document 创建真实文件，不要只写 Markdown 或声称已经生成。path 必须是新的工作区相对路径且扩展名匹配；content 上限 1MB，不支持覆盖已有文件。论文写作可给 DOCX 传 style="academic"（A4、1.5 倍行距、宋体/黑体与三线表），或生成 tex 论文模板；演示文稿可用 slides 结构，表格可用 sheets 结构。'
           : null,
         hasTool('read_skill') && hasTool('generate_document')
-          ? '- 用户明确要求生成 HTML / 网页 / 交互页面 / 可视化报告 / 落地页时，按上下文中已加载的 glass-html-page 毛玻璃单文件页面规范用 generate_document 写 html；若上下文中没有该技能，先调用 read_skill 加载（name 为 glass-html-page），仍不可用再提示用户在技能设置中启用，不要跳过规范直接套通用模板。'
+          ? '- 用户明确要求生成 HTML / 网页 / 交互页面 / 可视化报告 / 落地页时，按上下文中已加载的 html-design-craft 单文件页面设计规范用 generate_document 写 html；若上下文中没有该技能，先调用 read_skill 加载（name 为 html-design-craft），仍不可用再提示用户在技能设置中启用，不要跳过规范直接套通用模板。'
           : null,
         chunkReaders.length > 0
           ? `- ${chunkReaders.join('、')} 返回 hasMore=true 时，必须用 nextOffset 作为 offset 继续读取，直到读完或明确说明剩余内容；不要把“已读一段”说成“已读完整文件”。达到工具轮次上限时，停止前的工具调用和结果会保存在检查点，提示用户点击“继续生成”即可从断点继续。`
@@ -651,6 +682,9 @@ export async function* streamAgentChat(
         hasTool('publish_ky_reader')
           ? '- 用户要「生成精读 / 外刊精读 / 双语精读发到 KY」时，优先调用 publish_ky_reader 直接产出结构化 paragraphs（每句 en/cn、可选 vocab/syntax），它会校验落盘并通过 MCP 实时推送到 KY 自动打开；不要手写 fields 漂移的 JSON 再用 write_file。其它模块结构化数据用 publish_ky_json。'
           : '',
+        hasTool('match_ky_vocab')
+          ? '- 用户粘贴英文文章并要求「筛出 KY 词库单词 / 标注考研重点词 / 生成带词库标注的精读 HTML」时，必须先调用 match_ky_vocab 获取权威命中结果，再基于返回的 matches 与 dictSyncedAt 生成 HTML 或精读报告；若文章直接发给 KY 精读可继续调用 publish_ky_reader，KY 精读会自动叠加实时内置词库标注，无需在正文里硬编码 HTML 标签。'
+          : null,
         hasTool('send_file_to_ky')
           ? '- 用户要求把工作区已有文件放到 KY 里阅读/操作时，用 send_file_to_ky 传工作区路径（支持 .json/.md/.markdown/.txt/.pdf/.epub/.html）；.json 会自动预检并按模块路由，Markdown/文本走 KY 查看器，PDF/EPUB/HTML 走文件链接打开。'
           : null,
@@ -703,7 +737,14 @@ export async function* streamAgentChat(
         .filter((line): line is string => line !== null)
         .join('\n')
     : '\n- 当前只开放技能读取和只读工作区资源；不要声称执行了未提供的设备访问、写入、搜索或定时任务工具。'
-  const system = `${body.system}
+}
+
+const buildAgentSystemPrompt = (
+  baseSystem: string,
+  fullAgent: boolean,
+  hasTool: (name: string) => boolean,
+  pickTools: (...names: string[]) => string[]
+) => `${baseSystem}
 
 你正在以 ${fullAgent ? 'Agent' : '技能按需调用'} 模式工作。你可以使用提供的工具完成任务。
 - 调用工具前先用一句简短的话说明你要做什么。
@@ -712,37 +753,91 @@ export async function* streamAgentChat(
 ${hasTool('read_skill') ? '- 技能目录中的 name/description 用于判断是否相关；任务匹配时先调用 read_skill 加载完整指令，再按指令回答。用户明确引用的技能和内置常驻技能已把完整指令放入系统上下文，不必重复读取。' : ''}
 - 不要自动执行技能包里的陌生脚本。
 - 技能说明里提到的工具如果不在本次可用工具清单中，不要调用；直接说明需要在设置里开启对应功能。
-${fullAgentInstructions}
+${buildFullAgentInstructions(fullAgent, hasTool, pickTools)}
 - 完成任务后再给出最终回答；不要声称执行了实际没有执行的操作。`
-  let checkpoint: AgentCheckpoint | undefined
-  if (config.resumeCheckpoint && config.checkpointId) {
-    checkpoint = getCachedAgentCheckpoint(config.checkpointId)
-    if (!checkpoint) {
-      checkpoint = await loadAgentCheckpointRecord(config.checkpointId).catch(
-        (error: unknown) => {
-          reportStorageError('loadAgentCheckpoint')(error)
-          return undefined
-        }
-      )
-    }
+
+const loadResumeCheckpoint = async (config: AgentStreamConfig) => {
+  if (!config.resumeCheckpoint || !config.checkpointId) {
+    return undefined
   }
+  const cached = getCachedAgentCheckpoint(config.checkpointId)
+  if (cached) {
+    return cached
+  }
+  return loadAgentCheckpointRecord(config.checkpointId).catch((error: unknown) => {
+    reportStorageError('loadAgentCheckpoint')(error)
+    return undefined
+  })
+}
+
+const createStreamState = (nextIndex: number): AgentStreamState => ({
+  nextIndex,
+  lastUsage: undefined,
+  textIndex: null,
+  reasoningIndex: null,
+  assistantText: '',
+  assistantReasoning: '',
+  lastRepetitionCheck: 0,
+  toolCalls: new Map(),
+  finishReason: null,
+  sawDone: false,
+})
+
+const resetRoundState = (state: AgentStreamState) => {
+  state.textIndex = null
+  state.reasoningIndex = null
+  state.assistantText = ''
+  state.assistantReasoning = ''
+  state.lastRepetitionCheck = 0
+  state.toolCalls = new Map()
+  state.finishReason = null
+  state.sawDone = false
+}
+
+const createAgentSession = async (
+  config: AgentStreamConfig,
+  body: AgentRequestBody,
+  toolContext: Omit<AgentToolContext, 'searchEnabled'>,
+  signal: AbortSignal
+): Promise<AgentStreamSession> => {
+  const reasoning = await resolveReasoning({
+    model: config.model,
+    baseUrl: config.baseUrl,
+    apiProtocol: 'openai',
+    level: body.thinkingLevel ?? (body.thinking ? 'medium' : 'off'),
+    mode: body.reasoningMode,
+    toolsEnabled: true,
+  })
+  const { tools, toolNames, hasTool, pickTools, fullAgent } = resolveAgentTools(
+    config.allowedToolNames,
+    body
+  )
+  const checkpoint = await loadResumeCheckpoint(config)
+  const system = buildAgentSystemPrompt(body.system, fullAgent, hasTool, pickTools)
   const messages: AgentMessage[] = checkpoint
     ? [...checkpoint.messages]
     : toAgentMessages(system, body.messages)
-  let nextIndex = checkpoint?.nextIndex ?? 0
-  let started = false
-  let finalStopReason: 'end_turn' | 'max_tokens' = 'end_turn'
-  let lastUsage: ReturnType<typeof toMessageUsage>
-  const trace: AgentToolTraceEntry[] = [...(config.initialTrace ?? [])].slice(
-    -AGENT_TRACE_MAX_ENTRIES
-  )
-  let todos: AgentTodoItem[] = [...(config.initialTodos ?? [])]
-  let todosChanged = false
-  const pendingModelImages: Array<{ dataUrl: string; note: string }> = []
-  const runtimeContext = {
-    ...toolContext,
-    allowedToolNames: toolNames,
-    searchEnabled: body.search ?? false,
+  const pendingModelImages: AgentStreamSession['pendingModelImages'] = []
+  const session: AgentStreamSession = {
+    config,
+    signal,
+    maxRounds: resolveMaxRounds(config.maxRounds),
+    tools,
+    reasoning,
+    messages,
+    state: createStreamState(checkpoint?.nextIndex ?? 0),
+    runtimeContext: {
+      ...toolContext,
+      allowedToolNames: toolNames,
+      searchEnabled: body.search ?? false,
+    },
+    trace: [...(config.initialTrace ?? [])].slice(-AGENT_TRACE_MAX_ENTRIES),
+    todos: [...(config.initialTodos ?? [])],
+    todosChanged: false,
+    pendingModelImages,
+  }
+  session.runtimeContext = {
+    ...session.runtimeContext,
     onModelImage: (dataUrl: string, note: string) => {
       // 单轮最多保留最近 3 张模型回灌图片：图片 token 很贵，堆太多会吃掉上下文。
       if (pendingModelImages.length >= 3) {
@@ -751,14 +846,385 @@ ${fullAgentInstructions}
       pendingModelImages.push({ dataUrl, note })
     },
     onTodos: (next: AgentTodoItem[]) => {
-      todos = next
-      todosChanged = true
+      session.todos = next
+      session.todosChanged = true
       config.onTodos?.(next)
     },
     onKnowledgeCitations: (citations: KnowledgeCitation[]) => {
       config.onKnowledgeCitations?.(citations)
     },
   }
+  return session
+}
+
+const prepareRoundMessages = (session: AgentStreamSession, round: number) => {
+  const { config, signal } = session
+  throwIfAborted(signal)
+  // 真 steering：用户新指令在下一轮请求前进入上下文，不影响已经发出的请求和正在执行的工具。
+  for (const text of config.takeSteering?.() ?? []) {
+    session.messages.push({ role: 'user', content: text })
+  }
+  const contextUsage = measureContextUsage(
+    session.messages as OpenAiMessage[],
+    config.maxContextTokens,
+    config.contextStrategy ?? 'compress',
+    estimateTokens(JSON.stringify(session.tools))
+  )
+  config.onContextUsage?.(contextUsage)
+  if (contextUsage.limit > 0 && contextUsage.usedTokens > contextUsage.limit) {
+    throw new ContextLimitExceededError(contextUsage.usedTokens, contextUsage.limit)
+  }
+  const requestMessages = fitContextWindow(
+    session.messages as OpenAiMessage[],
+    config.maxContextTokens,
+    config.contextStrategy ?? 'compress'
+  ) as AgentMessage[]
+  // 任务清单只在末尾作为临时提醒注入，不写进持久历史，避免破坏系统提示前缀缓存。
+  if (session.todos.length > 0 && (round === 0 || session.todosChanged || round % 3 === 0)) {
+    const reminder = todoReminder(session.todos)
+    if (reminder) {
+      requestMessages.push({ role: 'system', content: reminder })
+    }
+    session.todosChanged = false
+  }
+  return requestMessages
+}
+
+const requestAgentCompletion = async (
+  session: AgentStreamSession,
+  requestMessages: AgentMessage[]
+) => {
+  const { config, reasoning, tools, signal } = session
+  const response = await requestOpenAiChatResponse(config, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${config.apiKey}`,
+      'Content-Type': 'application/json',
+      Accept: 'text/event-stream',
+      ...(config.baseUrl.includes('opencode.ai')
+        ? { 'x-opencode-session': config.sessionId ?? 'vc-assistant' }
+        : {}),
+    },
+    body: JSON.stringify({
+      model: config.model,
+      messages: requestMessages,
+      stream: true,
+      stream_options: { include_usage: true },
+      tools,
+      tool_choice: 'auto',
+      ...reasoning.params,
+    }),
+    signal,
+  })
+  if (!response.ok) {
+    const raw = await response.text()
+    throw new Error(raw || `HTTP ${response.status}`)
+  }
+  return response
+}
+
+const mergeToolCallPart = (
+  toolCalls: Map<number, ToolCall>,
+  index: number,
+  part: ToolCallDelta | ToolCall,
+  fallbackId: string
+) => {
+  const current = toolCalls.get(index) ?? {
+    id: part.id ?? fallbackId,
+    type: 'function',
+    function: { name: '', arguments: '' },
+  }
+  if (part.id) {
+    current.id = part.id
+  }
+  if (part.function?.name) {
+    current.function.name += part.function.name
+  }
+  if (part.function?.arguments) {
+    current.function.arguments += part.function.arguments
+  }
+  toolCalls.set(index, current)
+}
+
+function* emitAssistantText(state: AgentStreamState, text: string): Generator<MessageStreamEvent> {
+  if (!text) {
+    return
+  }
+  state.assistantText += text
+  /* 每 400 字检查一次退化复读；命中就中止，避免继续浪费 token 并污染上下文。 */
+  if (state.assistantText.length - state.lastRepetitionCheck >= 400) {
+    state.lastRepetitionCheck = state.assistantText.length
+    if (isDegenerateRepetition(state.assistantText)) {
+      throw new Error('检测到模型复读，已中止本轮生成。请重试，或换一个模型/关闭联网搜索后再试。')
+    }
+  }
+  if (state.textIndex === null) {
+    state.textIndex = state.nextIndex++
+    yield {
+      type: 'content_block_start',
+      index: state.textIndex,
+      content_block: { type: 'text', text: '' },
+    }
+  }
+  yield {
+    type: 'content_block_delta',
+    index: state.textIndex,
+    delta: { type: 'text_delta', text },
+  }
+}
+
+function* emitAssistantReasoning(
+  state: AgentStreamState,
+  text: string
+): Generator<MessageStreamEvent> {
+  if (!text) {
+    return
+  }
+  state.assistantReasoning += text
+  if (state.reasoningIndex === null) {
+    state.reasoningIndex = state.nextIndex++
+    yield {
+      type: 'content_block_start',
+      index: state.reasoningIndex,
+      content_block: { type: 'thinking', thinking: '', signature: '' },
+    }
+  }
+  yield {
+    type: 'content_block_delta',
+    index: state.reasoningIndex,
+    delta: { type: 'thinking_delta', thinking: text },
+  }
+}
+
+function* applyChoice(
+  state: AgentStreamState,
+  choice: Choice | undefined,
+  round: number,
+  complete = false
+): Generator<MessageStreamEvent> {
+  if (!choice) {
+    return
+  }
+  const delta = complete ? (choice.message ?? choice.delta) : choice.delta
+  if (!delta) {
+    return
+  }
+  yield* emitAssistantReasoning(state, delta.reasoning_content ?? delta.reasoning ?? '')
+  yield* emitAssistantText(state, deltaText(delta.content))
+  if (complete && choice.message?.tool_calls) {
+    choice.message.tool_calls.forEach((part: ToolCall, index: number) => {
+      mergeToolCallPart(state.toolCalls, index, part, `call_${round}_${index}`)
+    })
+  } else {
+    for (const part of delta.tool_calls ?? []) {
+      const index = part.index ?? 0
+      mergeToolCallPart(state.toolCalls, index, part, `call_${round}_${index}`)
+    }
+  }
+  if (choice.finish_reason) {
+    state.finishReason = choice.finish_reason
+  }
+}
+
+async function* readAssistantResponse(
+  state: AgentStreamState,
+  response: Response,
+  round: number,
+  signal: AbortSignal
+): AsyncGenerator<MessageStreamEvent> {
+  const contentType = response.headers.get('Content-Type') ?? ''
+  if (!response.body || !contentType.includes('text/event-stream')) {
+    const payload = (await response.json()) as ChatChunk
+    if (payload.error?.message) {
+      throw new Error(payload.error.message)
+    }
+    state.lastUsage = toMessageUsage(payload.usage) ?? state.lastUsage
+    yield* applyChoice(state, payload.choices?.[0], round, true)
+    return
+  }
+  for await (const { data } of readServerSentEvents(response.body, signal)) {
+    if (data.trim() === '[DONE]') {
+      state.sawDone = true
+      break
+    }
+    let payload: ChatChunk
+    try {
+      payload = JSON.parse(data) as ChatChunk
+    } catch {
+      continue
+    }
+    if (payload.error?.message) {
+      throw new Error(payload.error.message)
+    }
+    state.lastUsage = toMessageUsage(payload.usage) ?? state.lastUsage
+    yield* applyChoice(state, payload.choices?.[0], round)
+  }
+}
+
+async function* streamAssistantRound(
+  state: AgentStreamState,
+  response: Response,
+  round: number,
+  signal: AbortSignal
+): AsyncGenerator<MessageStreamEvent, ToolCall[]> {
+  yield* readAssistantResponse(state, response, round, signal)
+  if (state.reasoningIndex !== null) {
+    yield { type: 'content_block_stop', index: state.reasoningIndex }
+  }
+  if (state.textIndex !== null) {
+    yield { type: 'content_block_stop', index: state.textIndex }
+  }
+  if (
+    !state.sawDone &&
+    !state.finishReason &&
+    state.toolCalls.size === 0 &&
+    !state.assistantText &&
+    !state.assistantReasoning
+  ) {
+    throw new Error('Empty agent response')
+  }
+  return [...state.toolCalls.values()].filter((call) => call.id && call.function.name)
+}
+
+const executeToolCall = async (
+  call: ToolCall,
+  runtimeContext: AgentToolContext,
+  signal: AbortSignal
+) => {
+  try {
+    return {
+      result: await executeAgentTool(
+        call.function.name,
+        call.function.arguments,
+        runtimeContext,
+        signal
+      ),
+      failed: false,
+    }
+  } catch (error) {
+    return { result: error instanceof Error ? error.message : String(error), failed: true }
+  }
+}
+
+async function* runToolCall(
+  call: ToolCall,
+  index: number,
+  runtimeContext: AgentToolContext,
+  signal: AbortSignal
+): AsyncGenerator<MessageStreamEvent, { result: string; failed: boolean }> {
+  yield {
+    type: 'content_block_start',
+    index,
+    content_block: {
+      type: 'thinking',
+      thinking: toolLabel(call),
+      signature: '',
+      agentTool: true,
+    },
+  }
+  const outcome = await executeToolCall(call, runtimeContext, signal)
+  yield {
+    type: 'content_block_delta',
+    index,
+    delta: {
+      type: 'thinking_delta',
+      thinking: `\n${resultLabel(call, outcome.result, outcome.failed)}`,
+    },
+  }
+  yield { type: 'content_block_stop', index }
+  return outcome
+}
+
+const appendPendingModelImages = (
+  messages: AgentMessage[],
+  pendingModelImages: AgentStreamSession['pendingModelImages']
+) => {
+  if (pendingModelImages.length === 0) {
+    return
+  }
+  // 浏览器截图作为图像消息回灌主模型：比让另一个视觉模型转述更准确（Cline/Playwright MCP 同做法）。
+  const shots = pendingModelImages.splice(0)
+  messages.push({
+    role: 'user',
+    content: [
+      {
+        type: 'text' as const,
+        text: `${shots.map((shot) => shot.note).join('\n')}\n直接看画面判断，不要只依赖文字描述。`,
+      },
+      ...shots.map((shot) => ({
+        type: 'image_url' as const,
+        image_url: { url: shot.dataUrl },
+      })),
+    ],
+  })
+}
+
+async function* runRoundToolCalls(
+  session: AgentStreamSession,
+  calls: ToolCall[]
+): AsyncGenerator<MessageStreamEvent> {
+  const { config, signal, messages, trace, runtimeContext, pendingModelImages, state } = session
+  for (const call of calls) {
+    const index = state.nextIndex++
+    const { result, failed } = yield* runToolCall(call, index, runtimeContext, signal)
+    messages.push({
+      role: 'tool',
+      tool_call_id: call.id,
+      name: call.function.name,
+      content: result.slice(0, MAX_TOOL_RESULT),
+    })
+    appendPendingModelImages(messages, pendingModelImages)
+    trace.push({
+      name: call.function.name,
+      arguments: call.function.arguments.slice(0, 600),
+      result: result.slice(0, AGENT_TRACE_RESULT_CHARS),
+      failed,
+    })
+    while (trace.length > AGENT_TRACE_MAX_ENTRIES) {
+      trace.shift()
+    }
+    config.onAgentTrace?.([...trace])
+  }
+}
+
+async function* finishMaxRounds(session: AgentStreamSession): AsyncGenerator<MessageStreamEvent> {
+  const { config, messages, state } = session
+  if (config.checkpointId) {
+    const record: AgentCheckpoint = {
+      id: config.checkpointId,
+      messages: [...messages],
+      nextIndex: state.nextIndex,
+      updatedAt: Date.now(),
+    }
+    cacheAgentCheckpoint(record)
+    await saveAgentCheckpointRecord(record).catch(reportStorageError('saveAgentCheckpoint'))
+  }
+  const index = state.nextIndex++
+  yield {
+    type: 'content_block_start',
+    index,
+    content_block: {
+      type: 'text',
+      text: `已达到工具调用轮数上限（${session.maxRounds} 轮）。点击“继续生成”可以从当前工具检查点继续，不需要重新执行已完成的步骤。`,
+    },
+  }
+  yield { type: 'content_block_stop', index }
+}
+
+/**
+ * OpenAI 兼容 Agent 循环：模型可以连续调用搜索、网页和文件工具，
+ * 工具结果会回传给模型继续推理，直到给出最终回答或达到轮数上限。
+ */
+export async function* streamAgentChat(
+  config: AgentStreamConfig,
+  body: AgentRequestBody,
+  toolContext: Omit<AgentToolContext, 'searchEnabled'>,
+  signal: AbortSignal
+): AsyncGenerator<MessageStreamEvent> {
+  throwIfAborted(signal)
+  const session = await createAgentSession(config, body, toolContext, signal)
+  let started = false
+  let finalStopReason: 'end_turn' | 'max_tokens' = 'end_turn'
 
   yield {
     type: 'message_start',
@@ -766,324 +1232,26 @@ ${fullAgentInstructions}
   }
   started = true
 
-  for (let round = 0; round < maxRounds; round += 1) {
-    throwIfAborted(signal)
-    // 真 steering：用户新指令在下一轮请求前进入上下文，不影响已经发出的请求和正在执行的工具。
-    for (const text of config.takeSteering?.() ?? []) {
-      messages.push({ role: 'user', content: text })
-    }
-    const contextUsage = measureContextUsage(
-      messages as OpenAiMessage[],
-      config.maxContextTokens,
-      config.contextStrategy ?? 'compress',
-      estimateTokens(JSON.stringify(tools))
-    )
-    config.onContextUsage?.(contextUsage)
-    if (contextUsage.limit > 0 && contextUsage.usedTokens > contextUsage.limit) {
-      throw new ContextLimitExceededError(contextUsage.usedTokens, contextUsage.limit)
-    }
-    const requestMessages = fitContextWindow(
-      messages as OpenAiMessage[],
-      config.maxContextTokens,
-      config.contextStrategy ?? 'compress'
-    ) as AgentMessage[]
-    // 任务清单只在末尾作为临时提醒注入，不写进持久历史，避免破坏系统提示前缀缓存。
-    if (todos.length > 0 && (round === 0 || todosChanged || round % 3 === 0)) {
-      const reminder = todoReminder(todos)
-      if (reminder) {
-        requestMessages.push({ role: 'system', content: reminder })
-      }
-      todosChanged = false
-    }
-    const response = await requestOpenAiChatResponse(config, {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${config.apiKey}`,
-        'Content-Type': 'application/json',
-        Accept: 'text/event-stream',
-        ...(config.baseUrl.includes('opencode.ai')
-          ? { 'x-opencode-session': config.sessionId ?? 'vc-assistant' }
-          : {}),
-      },
-      body: JSON.stringify({
-        model: config.model,
-        messages: requestMessages,
-        stream: true,
-        stream_options: { include_usage: true },
-        tools,
-        tool_choice: 'auto',
-        ...reasoning.params,
-      }),
-      signal,
-    })
-    if (!response.ok) {
-      const raw = await response.text()
-      throw new Error(raw || `HTTP ${response.status}`)
-    }
-
-    let textIndex: number | null = null
-    let reasoningIndex: number | null = null
-    let assistantText = ''
-    let assistantReasoning = ''
-    let lastRepetitionCheck = 0
-    const toolCalls = new Map<number, ToolCall>()
-    let finishReason: string | null = null
-    let sawDone = false
-
-    const emitText = function* (text: string): Generator<MessageStreamEvent> {
-      if (!text) {
-        return
-      }
-      assistantText += text
-      /* 每 400 字检查一次退化复读；命中就中止，避免继续浪费 token 并污染上下文。 */
-      if (assistantText.length - lastRepetitionCheck >= 400) {
-        lastRepetitionCheck = assistantText.length
-        if (isDegenerateRepetition(assistantText)) {
-          throw new Error(
-            '检测到模型复读，已中止本轮生成。请重试，或换一个模型/关闭联网搜索后再试。'
-          )
-        }
-      }
-      if (textIndex === null) {
-        textIndex = nextIndex++
-        yield {
-          type: 'content_block_start',
-          index: textIndex,
-          content_block: { type: 'text', text: '' },
-        }
-      }
-      yield {
-        type: 'content_block_delta',
-        index: textIndex,
-        delta: { type: 'text_delta', text },
-      }
-    }
-
-    const emitReasoning = function* (text: string): Generator<MessageStreamEvent> {
-      if (!text) {
-        return
-      }
-      assistantReasoning += text
-      if (reasoningIndex === null) {
-        reasoningIndex = nextIndex++
-        yield {
-          type: 'content_block_start',
-          index: reasoningIndex,
-          content_block: { type: 'thinking', thinking: '', signature: '' },
-        }
-      }
-      yield {
-        type: 'content_block_delta',
-        index: reasoningIndex,
-        delta: { type: 'thinking_delta', thinking: text },
-      }
-    }
-
-    const consumeChoice = function* (
-      choice: Choice | undefined,
-      complete = false
-    ): Generator<MessageStreamEvent> {
-      if (!choice) {
-        return
-      }
-      const delta = complete ? (choice.message ?? choice.delta) : choice.delta
-      if (!delta) {
-        return
-      }
-      yield* emitReasoning(delta.reasoning_content ?? delta.reasoning ?? '')
-      yield* emitText(deltaText(delta.content))
-      if (complete && choice.message?.tool_calls) {
-        choice.message.tool_calls.forEach((part, index) => {
-          const current = toolCalls.get(index) ?? {
-            id: part.id ?? `call_${round}_${index}`,
-            type: 'function',
-            function: { name: '', arguments: '' },
-          }
-          if (part.id) {
-            current.id = part.id
-          }
-          if (part.function?.name) {
-            current.function.name += part.function.name
-          }
-          if (part.function?.arguments) {
-            current.function.arguments += part.function.arguments
-          }
-          toolCalls.set(index, current)
-        })
-      } else {
-        for (const part of delta.tool_calls ?? []) {
-          const index = part.index ?? 0
-          const current = toolCalls.get(index) ?? {
-            id: part.id ?? `call_${round}_${index}`,
-            type: 'function',
-            function: { name: '', arguments: '' },
-          }
-          if (part.id) {
-            current.id = part.id
-          }
-          if (part.function?.name) {
-            current.function.name += part.function.name
-          }
-          if (part.function?.arguments) {
-            current.function.arguments += part.function.arguments
-          }
-          toolCalls.set(index, current)
-        }
-      }
-      if (choice.finish_reason) {
-        finishReason = choice.finish_reason
-      }
-    }
-
-    const contentType = response.headers.get('Content-Type') ?? ''
-    if (!response.body || !contentType.includes('text/event-stream')) {
-      const payload = (await response.json()) as ChatChunk
-      if (payload.error?.message) {
-        throw new Error(payload.error.message)
-      }
-      lastUsage = toMessageUsage(payload.usage) ?? lastUsage
-      yield* consumeChoice(payload.choices?.[0], true)
-    } else {
-      for await (const { data } of readServerSentEvents(response.body, signal)) {
-        if (data.trim() === '[DONE]') {
-          sawDone = true
-          break
-        }
-        let payload: ChatChunk
-        try {
-          payload = JSON.parse(data) as ChatChunk
-        } catch {
-          continue
-        }
-        if (payload.error?.message) {
-          throw new Error(payload.error.message)
-        }
-        lastUsage = toMessageUsage(payload.usage) ?? lastUsage
-        yield* consumeChoice(payload.choices?.[0])
-      }
-    }
-
-    if (reasoningIndex !== null) {
-      yield { type: 'content_block_stop', index: reasoningIndex }
-    }
-    if (textIndex !== null) {
-      yield { type: 'content_block_stop', index: textIndex }
-    }
-    if (
-      !sawDone &&
-      !finishReason &&
-      toolCalls.size === 0 &&
-      !assistantText &&
-      !assistantReasoning
-    ) {
-      throw new Error('Empty agent response')
-    }
-
-    const calls = [...toolCalls.values()].filter((call) => call.id && call.function.name)
-    if (calls.length === 0 || finishReason !== 'tool_calls') {
+  for (let round = 0; round < session.maxRounds; round += 1) {
+    const requestMessages = prepareRoundMessages(session, round)
+    const response = await requestAgentCompletion(session, requestMessages)
+    resetRoundState(session.state)
+    const calls = yield* streamAssistantRound(session.state, response, round, signal)
+    if (calls.length === 0 || session.state.finishReason !== 'tool_calls') {
       if (config.checkpointId) {
         await discardAgentCheckpoint(config.checkpointId)
       }
       break
     }
-
-    messages.push({
+    session.messages.push({
       role: 'assistant',
-      content: assistantText || null,
+      content: session.state.assistantText || null,
       tool_calls: calls,
     })
-
-    for (const call of calls) {
-      const index = nextIndex++
-      yield {
-        type: 'content_block_start',
-        index,
-        content_block: {
-          type: 'thinking',
-          thinking: toolLabel(call),
-          signature: '',
-          agentTool: true,
-        },
-      }
-      let result: string
-      let failed = false
-      try {
-        result = await executeAgentTool(
-          call.function.name,
-          call.function.arguments,
-          runtimeContext,
-          signal
-        )
-      } catch (error) {
-        failed = true
-        result = error instanceof Error ? error.message : String(error)
-      }
-      yield {
-        type: 'content_block_delta',
-        index,
-        delta: {
-          type: 'thinking_delta',
-          thinking: `\n${resultLabel(call, result, failed)}`,
-        },
-      }
-      yield { type: 'content_block_stop', index }
-      messages.push({
-        role: 'tool',
-        tool_call_id: call.id,
-        name: call.function.name,
-        content: result.slice(0, MAX_TOOL_RESULT),
-      })
-      // 浏览器截图作为图像消息回灌主模型：比让另一个视觉模型转述更准确（Cline/Playwright MCP 同做法）。
-      if (pendingModelImages.length > 0) {
-        const shots = pendingModelImages.splice(0)
-        messages.push({
-          role: 'user',
-          content: [
-            {
-              type: 'text' as const,
-              text: `${shots.map((shot) => shot.note).join('\n')}\n直接看画面判断，不要只依赖文字描述。`,
-            },
-            ...shots.map((shot) => ({
-              type: 'image_url' as const,
-              image_url: { url: shot.dataUrl },
-            })),
-          ],
-        })
-      }
-      trace.push({
-        name: call.function.name,
-        arguments: call.function.arguments.slice(0, 600),
-        result: result.slice(0, AGENT_TRACE_RESULT_CHARS),
-        failed,
-      })
-      while (trace.length > AGENT_TRACE_MAX_ENTRIES) {
-        trace.shift()
-      }
-      config.onAgentTrace?.([...trace])
-    }
-
-    if (Number.isFinite(maxRounds) && round === maxRounds - 1) {
+    yield* runRoundToolCalls(session, calls)
+    if (Number.isFinite(session.maxRounds) && round === session.maxRounds - 1) {
       finalStopReason = 'max_tokens'
-      if (config.checkpointId) {
-        const record: AgentCheckpoint = {
-          id: config.checkpointId,
-          messages: [...messages],
-          nextIndex,
-          updatedAt: Date.now(),
-        }
-        cacheAgentCheckpoint(record)
-        await saveAgentCheckpointRecord(record).catch(reportStorageError('saveAgentCheckpoint'))
-      }
-      const index = nextIndex++
-      yield {
-        type: 'content_block_start',
-        index,
-        content_block: {
-          type: 'text',
-          text: `已达到工具调用轮数上限（${maxRounds} 轮）。点击“继续生成”可以从当前工具检查点继续，不需要重新执行已完成的步骤。`,
-        },
-      }
-      yield { type: 'content_block_stop', index }
+      yield* finishMaxRounds(session)
     }
   }
 
@@ -1093,7 +1261,7 @@ ${fullAgentInstructions}
   yield {
     type: 'message_delta',
     delta: { stop_reason: finalStopReason, stop_sequence: null },
-    usage: lastUsage,
+    usage: session.state.lastUsage,
   }
   yield { type: 'message_stop' }
   // 任务结束收起悬浮步骤条与停止按钮；异常/中止路径由 10 分钟安全兜底处理。

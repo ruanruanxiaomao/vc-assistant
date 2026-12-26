@@ -48,6 +48,8 @@ import { Button } from '../base/Button.js'
 import { Modal } from '../base/Modal.js'
 import { showToast } from '../base/toastState.js'
 import { PhoneStoragePanel } from '../systemAccess/PhoneStoragePanel.js'
+import { AgentTools } from '../../services/agent/agentToolsPlugin.js'
+import { onKyVocabSynced, openKyApp } from '../../services/bridge/localAiServer.js'
 import shared from './SettingsShared.module.css'
 import styles from './DeviceSettings.module.css'
 
@@ -85,6 +87,51 @@ export const DeviceSettings = () => {
   const [busy, setBusy] = useState(false)
   const [clearAuthorizedPrompt, setClearAuthorizedPrompt] = useState(false)
   const fileRef = useRef<HTMLInputElement>(null)
+  const [kyVocabMeta, setKyVocabMeta] = useState<{
+    dictVersion: string
+    wordCount: number
+    trackedCount: number
+    stateSyncedAt: string
+  } | null>(null)
+
+  useEffect(() => {
+    let active = true
+    const loadMeta = async () => {
+      try {
+        const file = await AgentTools.readFile({
+          path: 'imports/ky-next/vocab_meta.json',
+          maxBytes: 65_536,
+        })
+        const parsed = JSON.parse(file.content) as Record<string, unknown>
+        if (!active) {
+          return
+        }
+        setKyVocabMeta({
+          dictVersion: typeof parsed.dictVersion === 'string' ? parsed.dictVersion : '',
+          wordCount: typeof parsed.wordCount === 'number' ? parsed.wordCount : 0,
+          trackedCount: typeof parsed.trackedCount === 'number' ? parsed.trackedCount : 0,
+          stateSyncedAt: typeof parsed.stateSyncedAt === 'string' ? parsed.stateSyncedAt : '',
+        })
+      } catch {
+        if (active) {
+          setKyVocabMeta(null)
+        }
+      }
+    }
+    void loadMeta()
+    let removeListener: (() => void) | undefined
+    void onKyVocabSynced(() => void loadMeta()).then((cleanup) => {
+      if (active) {
+        removeListener = cleanup
+      } else {
+        cleanup()
+      }
+    })
+    return () => {
+      active = false
+      removeListener?.()
+    }
+  }, [])
 
   const refreshFiles = useCallback(() => setFiles(listAuthorizedFiles()), [])
   const refreshStatus = useCallback(async () => {
@@ -202,6 +249,32 @@ export const DeviceSettings = () => {
         只有在 Agent
         模式、能力模式设为「完整权限」且对应开关开启时，AI
         才能调用本页设备工具。工具结果会发送到当前配置的模型 API；关闭后不再提供工具，但已发送内容无法撤回，已导入文件也不会自动删除。
+      </div>
+
+      <div className={shared.block}>
+        <div className={shared.blockHeading}>
+          <div>
+            <h3>KY 词库同步状态</h3>
+            <p>
+              {kyVocabMeta
+                ? `KY 词库已同步 · ${kyVocabMeta.wordCount} 词 · 已追踪 ${kyVocabMeta.trackedCount} 词 · 版本 ${
+                    kyVocabMeta.dictVersion.startsWith('ky-vocab-v2')
+                      ? 'v2'
+                      : '旧版 v1（建议重同步）'
+                  } · ${kyVocabMeta.stateSyncedAt ? new Date(kyVocabMeta.stateSyncedAt).toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false }) : '同步时间未知'}`
+                : '尚未收到 KY 词库快照；在 KY 词库记忆页点击「同步词库到 VC」即可连接。'}
+            </p>
+          </div>
+          {(!kyVocabMeta || !kyVocabMeta.dictVersion.startsWith('ky-vocab-v2')) && (
+            <Button
+              variant="outlined"
+              size="s"
+              onClick={() => void openKyApp({ route: '#/vocab' })}
+            >
+              打开 KY 同步
+            </Button>
+          )}
+        </div>
       </div>
 
       <div className={styles.groupTitle}>设备信息</div>

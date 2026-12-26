@@ -8,6 +8,7 @@ import {
   type KyDeliveryReceipt,
   type KyTargetModule,
 } from './kyDeliveryProtocol.js'
+import { invalidateKyVocabCache } from '../connectors/kyVocabMatcher.js'
 
 export {
   detectKyJsonModule,
@@ -66,6 +67,16 @@ type LocalAiServerPlugin = {
     eventName: 'kyDeliveryReceipt',
     listener: (event: KyDeliveryReceipt) => void
   ): Promise<{ remove: () => Promise<void> }>
+  addListener(
+    eventName: 'kyVocabSynced',
+    listener: (event: {
+      dictVersion?: string
+      stateSyncedAt?: string
+      wordCount?: number
+      trackedCount?: number
+      updatedDict?: boolean
+    }) => void
+  ): Promise<{ remove: () => Promise<void> }>
   /** 原生 HTTP POST（供 MCP 客户端绕过 WebView 混合内容限制）；回环与 https 可达。 */
   httpPost(options: {
     url: string
@@ -123,6 +134,9 @@ export const startLocalAiServer = async (): Promise<void> => {
       void pushConfig().catch(() => {
         // 配置推送失败不阻塞界面。
       })
+    })
+    await LocalAiServer.addListener('kyVocabSynced', () => {
+      invalidateKyVocabCache()
     })
   }
 }
@@ -296,6 +310,16 @@ export const deliverWorkspaceFileToKy = async (
     count: result.count,
     ...(result.id ? { inboxId: result.id } : {}),
     ...(meta?.targetModule ? { targetModule: meta.targetModule } : {}),
+  }
+}
+
+export const onKyVocabSynced = async (listener: () => void): Promise<() => void> => {
+  if (!Capacitor.isPluginAvailable('LocalAiServer')) {
+    return () => undefined
+  }
+  const handle = await LocalAiServer.addListener('kyVocabSynced', listener)
+  return () => {
+    void handle.remove()
   }
 }
 

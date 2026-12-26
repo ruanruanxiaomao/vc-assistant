@@ -1,6 +1,35 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { prepareToolArguments } from '../src/services/agent/toolArgs.js'
+import { assistantTools } from '../src/services/agent/toolSchemas/assistantTools.js'
+import { workspaceTools } from '../src/services/agent/toolSchemas/workspaceTools.js'
+
+test('tool schemas do not require fields that handlers default', () => {
+  const requiredOf = (tools: typeof workspaceTools, name: string) => {
+    const tool = tools.find((item) => item.function.name === name)
+    assert.ok(tool, `missing tool ${name}`)
+    return (tool.function.parameters.required ?? []) as string[]
+  }
+  assert.deepEqual(requiredOf(assistantTools, 'create_scheduled_task'), [
+    'title',
+    'prompt',
+    'date',
+    'time',
+    'repeat',
+  ])
+  assert.deepEqual(requiredOf(workspaceTools, 'stat_file'), [])
+  assert.equal(
+    prepareToolArguments('create_scheduled_task', {
+      title: 't',
+      prompt: 'p',
+      date: '2026-01-01',
+      time: '09:00',
+      repeat: 'once',
+    }).category,
+    undefined
+  )
+  assert.equal(prepareToolArguments('stat_file', {}).path, undefined)
+})
 
 test('create_skill accepts schema fields without legacy content field', () => {
   const args = prepareToolArguments('create_skill', {
@@ -81,4 +110,12 @@ test('archive and move tool arguments validate arrays, levels and charset', asyn
   const needPass = passwordErrorToJson(Object.assign(new Error('需要密码'), { code: 'NEED_PASSWORD' }))
   assert.ok(needPass && JSON.parse(needPass).code === 'NEED_PASSWORD')
   assert.equal(passwordErrorToJson(new Error('普通错误')), null)
+})
+
+test('shared writable workspace predicate rejects empty, private and mount paths', async () => {
+  const { canWriteWorkspacePath } = await import('../src/services/agent/toolRuntime.js')
+  assert.equal(await canWriteWorkspacePath('notes/a.md'), true)
+  for (const path of ['', 'system-files/a.txt', 'phone-files/a.pdf', 'phone-folders/m1/a.txt']) {
+    assert.equal(await canWriteWorkspacePath(path), false, `expected not writable: ${path}`)
+  }
 })

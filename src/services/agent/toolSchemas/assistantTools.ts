@@ -9,7 +9,7 @@ export const assistantTools: AgentToolDefinition[] = [
       prompt: { type: 'string', description: 'The exact instruction to execute later' },
       category: {
         type: 'string',
-        description: 'Category such as Work, Study, Personal, or Agent',
+        description: 'Category such as Work, Study, Personal, or Agent (default Agent)',
       },
       date: { type: 'string', description: 'Local date in YYYY-MM-DD format' },
       time: { type: 'string', description: 'Local time in 24-hour HH:mm format' },
@@ -19,7 +19,7 @@ export const assistantTools: AgentToolDefinition[] = [
         description: 'Repeat mode',
       },
     },
-    ['title', 'prompt', 'category', 'date', 'time', 'repeat']
+    ['title', 'prompt', 'date', 'time', 'repeat']
   ),
   defineTool(
     'list_scheduled_tasks',
