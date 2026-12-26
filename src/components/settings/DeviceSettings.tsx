@@ -93,6 +93,7 @@ export const DeviceSettings = () => {
     trackedCount: number
     stateSyncedAt: string
   } | null>(null)
+  const isCurrentKyDict = Boolean(kyVocabMeta && /^ky-vocab-v[23]/.test(kyVocabMeta.dictVersion))
 
   useEffect(() => {
     let active = true
@@ -258,14 +259,16 @@ export const DeviceSettings = () => {
             <p>
               {kyVocabMeta
                 ? `KY 词库已同步 · ${kyVocabMeta.wordCount} 词 · 已追踪 ${kyVocabMeta.trackedCount} 词 · 版本 ${
-                    kyVocabMeta.dictVersion.startsWith('ky-vocab-v2')
-                      ? 'v2'
+                    isCurrentKyDict
+                      ? kyVocabMeta.dictVersion.startsWith('ky-vocab-v3')
+                        ? 'v3'
+                        : 'v2'
                       : '旧版 v1（建议重同步）'
                   } · ${kyVocabMeta.stateSyncedAt ? new Date(kyVocabMeta.stateSyncedAt).toLocaleString('zh-CN', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false }) : '同步时间未知'}`
                 : '尚未收到 KY 词库快照；在 KY 词库记忆页点击「同步词库到 VC」即可连接。'}
             </p>
           </div>
-          {(!kyVocabMeta || !kyVocabMeta.dictVersion.startsWith('ky-vocab-v2')) && (
+          {!isCurrentKyDict && (
             <Button
               variant="outlined"
               size="s"
