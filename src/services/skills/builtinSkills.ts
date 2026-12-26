@@ -136,7 +136,7 @@ VC 与 KY 通过本机 MCP（Streamable HTTP \`127.0.0.1:18343/mcp\` 与实时�
     name: 'kaoyan-study-engine',
     description:
       '考研数英全科命题研究与备考教练引擎。当用户提到考研、数学一/二/三、英语一/二、六级、出题组卷、真题解析、长难句精读、作文批改、错题诊断、复习规划或估分时使用。按学科护栏输出高质量解析，并优先将英文精读、题库、错题与范文以结构化 JSON 推送到 KY 学习台，长篇规划与复盘存为 Markdown。不要用于非考研的学术论文撰写或软件开发任务。',
-    builtinRevision: 3,
+    builtinRevision: 4,
     loadContent: () =>
       import('./builtinKaoyan.js').then((mod) => ({
         instructions: `${KAOYAN_KY_ROUTING}\n\n${mod.BUILTIN_KAOYAN_INSTRUCTIONS}`,
