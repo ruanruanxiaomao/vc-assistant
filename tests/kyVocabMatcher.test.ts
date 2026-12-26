@@ -328,6 +328,23 @@ test('golden 10-sentence consistency with KY matchTextVocab', () => {
   }
 })
 
+test('extended word tuple exposes ipa, core/academic flags and cefr labels', () => {
+  const extended = {
+    ...goldenDict,
+    words: [['abandon', '放弃', 91, '/əˈbændən/', 5, 4]] as Array<
+      [string, string, number, string?, number?, number?]
+    >,
+  }
+  const result = matchKyVocabText('abandon', extended, { syncedAt: '', srs: {}, fav: [] }, { mode: 'all' })
+  const hit = result.matches.find((item) => item.lemma === 'abandon')
+  assert.equal(hit?.ipa, '/əˈbændən/')
+  assert.equal(hit?.isCore, true)
+  assert.equal(hit?.isAcademic, true)
+  assert.equal(hit?.cefr, 'B2')
+  const legacy = matchKyVocabText('study', goldenDict, goldenState, { mode: 'all' })
+  assert.equal(legacy.matches.find((item) => item.lemma === 'study')?.ipa, undefined)
+})
+
 test('legacy v1 dict snapshot exposes explicit warning and no truncation diagnostics', () => {
   const legacy = { ...goldenDict, variants: undefined, derivations: undefined, dualRole: undefined, phrases: undefined }
   const result = matchKyVocabText('Labour practice happiness', legacy, goldenState, { mode: 'all', maxWords: 0 })

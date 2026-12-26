@@ -30,6 +30,10 @@ export type KyVocabMatchSummary = {
   fav: boolean
   due: string
   count: number
+  ipa?: string
+  isCore?: boolean
+  isAcademic?: boolean
+  cefr?: string
   altLemmas?: string[]
   relatedTracked?: RelatedTrackedHint[]
   sim?: { words: Array<{ w: string; ipa: string; pos: string; cn: string }>; tip: string }
@@ -66,7 +70,24 @@ export type MatchKyVocabOptions = {
   includeRelations?: boolean
 }
 
-type WordInfo = { word: string; cn: string; freq: number; pos?: string }
+type WordTuple = [
+  string,
+  string,
+  number,
+  ipa?: string,
+  flags?: number,
+  cefr?: number,
+]
+type WordInfo = {
+  word: string
+  cn: string
+  freq: number
+  pos?: string
+  ipa?: string
+  isCore?: boolean
+  isAcademic?: boolean
+  cefr?: string
+}
 type SimGroup = { g: Array<{ w: string; ipa: string; pos: string; cn: string }>; tip: string }
 type SynGroup = { s: Array<{ w: string; pos: string; cn: string }>; diff: string; ex: string }
 type PhraseEntry = [string, string, 'fixed' | 'noun_tail' | 'verb_head']
@@ -74,7 +95,7 @@ type PhraseInfo = { words: string[]; type: PhraseEntry[2] }
 type Resolved = { lemma: string; matchKind: MatchKind; altLemmas?: string[] }
 
 type DictSnapshot = {
-  words: Array<[string, string, number]>
+  words: WordTuple[]
   inflections: Record<string, string>
   stopwords: string[]
   simGroups: SimGroup[]
@@ -134,6 +155,7 @@ const MAX_SNAPSHOT_BYTES = 10 * 1024 * 1024
 const SEGMENTER = new Intl.Segmenter('en', { granularity: 'word' })
 const POSSESSIVE = /^(.+)['’]s$/i
 const SENTENCE_END = /[.!?。！？\n]|[”"’']\s*[.!?。！？\n]/
+const CEFR_LABELS = ['', 'A1', 'A2', 'B1', 'B2', 'C1', 'C2'] as const
 const TIER_ORDER: Record<VocabTier, number> = {
   wrong: 0,
   fav: 1,
@@ -407,10 +429,23 @@ function buildRelationIndex(groups: Array<{ words: Array<{ w: string }> }>): Map
 
 function buildVocabIndex(dict: DictSnapshot): VocabIndex {
   const wordMap = new Map<string, WordInfo>()
-  for (const [word, cn, freq] of dict.words) {
+  for (const [word, cn, freq, ipa, flags, cefrCode] of dict.words) {
     if (typeof word !== 'string' || typeof cn !== 'string' || typeof freq !== 'number') {continue}
     const key = word.toLowerCase()
-    if (!wordMap.has(key)) {wordMap.set(key, { word, cn, freq })}
+    if (!wordMap.has(key)) {
+      wordMap.set(key, {
+        word,
+        cn,
+        freq,
+        ...(typeof ipa === 'string' && ipa ? { ipa } : {}),
+        ...(typeof flags === 'number'
+          ? { isCore: (flags & 1) !== 0, isAcademic: (flags & 4) !== 0 }
+          : {}),
+        ...(typeof cefrCode === 'number' && CEFR_LABELS[cefrCode]
+          ? { cefr: CEFR_LABELS[cefrCode] }
+          : {}),
+      })
+    }
   }
   const relationWordMap = new Map<string, WordInfo>()
   for (const group of dict.simGroups) {
@@ -1097,6 +1132,10 @@ function addSpanMatch(
     fav: matchState.fav.has(info.word) || matchState.fav.has(lower),
     due: rec?.due ?? '',
     count: 1,
+    ...(info.ipa ? { ipa: info.ipa } : {}),
+    ...(info.isCore !== undefined ? { isCore: info.isCore } : {}),
+    ...(info.isAcademic !== undefined ? { isAcademic: info.isAcademic } : {}),
+    ...(info.cefr ? { cefr: info.cefr } : {}),
     ...(altLemmas?.length ? { altLemmas } : {}),
     ...(relatedTracked?.length ? { relatedTracked } : {}),
     ...(includeRelations ? relationFor(lower, index, dict) : {}),

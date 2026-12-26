@@ -220,7 +220,7 @@ export const VOCAB_READER_REFERENCE = `# 英语文章精读 HTML 词库标注手
             if (!info || !card) return;
             card.replaceChildren();
             var head = make('div', 'card-head');
-            var word = make('div', 'card-word', mark.textContent + (mark.textContent.toLowerCase() === info.lemma.toLowerCase() ? '' : ' → ' + info.lemma));
+            var word = make('div', 'card-word', mark.textContent + (mark.textContent.toLowerCase() === info.lemma.toLowerCase() ? '' : ' → ' + info.lemma) + (info.ipa ? ' ' + info.ipa : ''));
             var close = make('button', 'card-close', '×');
             close.type = 'button'; close.setAttribute('aria-label', '关闭词库详情');
             close.addEventListener('click', closeCard);
@@ -228,6 +228,9 @@ export const VOCAB_READER_REFERENCE = `# 英语文章精读 HTML 词库标注手
             var badges = make('div', 'card-badges');
             var kindLabel = { exact: '词库原词', inflection: '词形变化', variant: '英美变体', derived: '派生词', phrase: '考研短语', relation: '辨析词', article: '本文精读词' };
             if (info.matchKind) badges.appendChild(make('span', 'badge', kindLabel[info.matchKind] || info.matchKind));
+            if (info.isCore) badges.appendChild(make('span', 'badge', '核心'));
+            if (info.isAcademic) badges.appendChild(make('span', 'badge', '学术'));
+            if (info.cefr) badges.appendChild(make('span', 'badge', info.cefr));
             badges.appendChild(make('span', 'badge', '考频 ' + (info.freq || 0)));
             badges.appendChild(make('span', 'badge', tierLabel[info.tier] || info.tier || '未学考研词'));
             card.appendChild(badges);
