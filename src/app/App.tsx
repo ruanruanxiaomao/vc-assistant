@@ -2,7 +2,7 @@ import clsx from 'clsx'
 import { useEffect, useRef } from 'react'
 import { useTranslate } from '../i18n/index.js'
 import { SETTINGS_WRITE_ERROR_EVENT, useSettings } from '../services/settings.js'
-import { useIsMobile, useMobileViewport, usePreventPageScroll } from './viewport.js'
+import { useIsMobile, useMobileViewport } from './viewport.js'
 import {
   bindChatPersistence,
   initChat,
@@ -71,8 +71,6 @@ const drainPendingKyImports = async (): Promise<void> => {
   try {
     const payloads = await consumeMcpImports().catch(() => [] as string[])
     let notes = 0
-    let cards = 0
-    let skippedCards = 0
     let failed = 0
     for (const json of payloads) {
       try {
@@ -82,36 +80,18 @@ const drainPendingKyImports = async (): Promise<void> => {
           { searchEnabled: false, searchApiKey: null },
           new AbortController().signal
         )
-        const parsed = JSON.parse(result) as {
-          imported?: {
-            notes?: number
-            notesSkipped?: number
-            flashcards?: number
-            skipped?: number
-          }
-        }
+        const parsed = JSON.parse(result) as { imported?: { notes?: number } }
         notes += parsed.imported?.notes ?? 0
-        cards += parsed.imported?.flashcards ?? 0
-        skippedCards += parsed.imported?.skipped ?? 0
       } catch {
         failed += 1
         // 单条导入失败（格式问题等）不阻塞队列其余条目与引用消费，避免反复重试同一坏包。
       }
     }
     if (payloads.length > 0) {
-      const parts: string[] = []
       if (notes > 0) {
-        parts.push(`${notes} 份资料`)
-      }
-      if (cards > 0) {
-        parts.push(`${cards} 张闪卡`)
-      }
-      if (parts.length > 0) {
-        showToast(
-          `已从 KY 同步：${parts.join('、')}${skippedCards > 0 ? `（跳过重复 ${skippedCards} 张）` : ''}`
-        )
+        showToast(`已从 KY 同步：${notes} 份资料`)
       } else if (failed === 0) {
-        showToast('已检查 KY 数据：没有新的资料或闪卡')
+        showToast('已检查 KY 数据：没有新的资料')
       }
       if (failed > 0) {
         showToast(`有 ${failed} 条 KY 数据导入失败，请重新从 KY 导出`)
@@ -154,8 +134,6 @@ export const App = () => {
   const browserPaneExpanded = useBrowserPaneUi((state) => state.open && !state.collapsed)
   const searchEntry = useSearchPanel((state) => state.entry)
   const pendingTaskRunning = useRef(false)
-
-  usePreventPageScroll(isMobile)
 
   useEffect(() => {
     document.documentElement.lang = locale

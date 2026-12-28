@@ -14,6 +14,7 @@ import {
   type TranslateMode,
 } from '../../services/meeting/polish.js'
 import { useSettings } from '../../services/settings.js'
+import { writeWorkspaceFile } from '../../services/agent/toolRuntime.js'
 import { createId } from '../../utils/id.js'
 import { Button } from '../base/Button.js'
 import { IconMicOutline16, IconPlayMediaOutline16, IconStopFill16 } from '../base/icons.js'
@@ -74,6 +75,47 @@ const formatClock = (totalSec: number) => {
   const m = Math.floor(sec / 60)
   const s = sec % 60
   return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`
+}
+
+const buildMeetingMarkdown = (active: MeetingSession): string => {
+  const lines = [
+    `# ${active.title}`,
+    '',
+    `- 开始时间：${new Date(active.createdAt).toLocaleString()}`,
+    `- 翻译模式：${active.translateMode}`,
+    '',
+    '## 纪要',
+    '',
+    active.summary || '（未生成）',
+    '',
+    '## 转写',
+    '',
+  ]
+  for (const seg of active.segments) {
+    if (seg.status === 'error') {
+      lines.push(
+        `### [${formatClock(seg.startSec)}-${formatClock(seg.endSec)}]（识别失败）`,
+        seg.error ?? '',
+        ''
+      )
+      continue
+    }
+    if (!seg.corrected && !seg.raw) {
+      continue
+    }
+    lines.push(
+      `### [${formatClock(seg.startSec)}-${formatClock(seg.endSec)}]`,
+      seg.corrected || seg.raw,
+      ''
+    )
+    if (seg.translation) {
+      lines.push(`> ${seg.translation}`, '')
+    }
+    if (seg.raw && seg.corrected && seg.raw !== seg.corrected) {
+      lines.push('<details><summary>原始转写</summary>', '', seg.raw, '', '</details>', '')
+    }
+  }
+  return lines.join('\n')
 }
 
 const defaultTitle = () => {
@@ -522,48 +564,29 @@ export const MeetingPanel = () => {
     []
   )
 
+  const saveToKnowledgeBase = async () => {
+    if (!active) {
+      return
+    }
+    const now = new Date()
+    const pad = (value: number) => String(value).padStart(2, '0')
+    const stamp = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}`
+    const path = `notes/meetings/${stamp}.md`
+    setError('')
+    setNotice('')
+    try {
+      await writeWorkspaceFile(path, buildMeetingMarkdown(active))
+      setNotice(`纪要已存入知识库：${path}`)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '写入知识库失败')
+    }
+  }
+
   const exportMarkdown = () => {
     if (!active) {
       return
     }
-    const lines = [
-      `# ${active.title}`,
-      '',
-      `- 开始时间：${new Date(active.createdAt).toLocaleString()}`,
-      `- 翻译模式：${active.translateMode}`,
-      '',
-      '## 纪要',
-      '',
-      active.summary || '（未生成）',
-      '',
-      '## 转写',
-      '',
-    ]
-    for (const seg of active.segments) {
-      if (seg.status === 'error') {
-        lines.push(
-          `### [${formatClock(seg.startSec)}-${formatClock(seg.endSec)}]（识别失败）`,
-          seg.error ?? '',
-          ''
-        )
-        continue
-      }
-      if (!seg.corrected && !seg.raw) {
-        continue
-      }
-      lines.push(
-        `### [${formatClock(seg.startSec)}-${formatClock(seg.endSec)}]`,
-        seg.corrected || seg.raw,
-        ''
-      )
-      if (seg.translation) {
-        lines.push(`> ${seg.translation}`, '')
-      }
-      if (seg.raw && seg.corrected && seg.raw !== seg.corrected) {
-        lines.push('<details><summary>原始转写</summary>', '', seg.raw, '', '</details>', '')
-      }
-    }
-    const blob = new Blob([lines.join('\n')], { type: 'text/markdown;charset=utf-8' })
+    const blob = new Blob([buildMeetingMarkdown(active)], { type: 'text/markdown;charset=utf-8' })
     const url = URL.createObjectURL(blob)
     const a = document.createElement('a')
     a.href = url
@@ -721,6 +744,14 @@ export const MeetingPanel = () => {
             onClick={exportMarkdown}
           >
             导出 MD
+          </Button>
+          <Button
+            variant="outlined"
+            size="m"
+            disabled={segments.length === 0}
+            onClick={() => void saveToKnowledgeBase()}
+          >
+            保存到知识库
           </Button>
           {confirmDelete ? (
             <Button variant="danger" size="m" disabled={recording || paused} onClick={deleteActive}>

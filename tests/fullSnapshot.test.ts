@@ -8,8 +8,6 @@ import {
   type FullSnapshotFile,
 } from '../src/services/backup/fullSnapshot.js'
 import type { Settings } from '../src/services/settings.js'
-import type { Flashcard } from '../src/services/flashcards/types.js'
-import { PLAN_DAY_COUNT } from '../src/services/planner/types.js'
 
 const createSettings = (): Settings => ({
   modelProfiles: [
@@ -97,52 +95,7 @@ const createSettings = (): Settings => ({
   mcpModel: null,
 })
 
-const createFlashcard = (): Flashcard => {
-  const due = new Date('2026-12-25T00:00:00.000Z')
-  return {
-    id: 'card-1',
-    front: '拉格朗日中值定理条件',
-    back: '闭区间连续、开区间可导',
-    tags: ['高数'],
-    sourceMessageId: 'msg-1',
-    createdAt: 1766000000000,
-    fsrs: {
-      cardId: 'card-1',
-      stability: 3.2,
-      difficulty: 4.5,
-      state: 2,
-      scheduleStatus: 'review',
-      dueAt: due,
-      lastReviewAt: due,
-      reps: 2,
-      lapses: 0,
-      scheduledDays: 3,
-      learningStep: 0,
-    } as Flashcard['fsrs'],
-  }
-}
-
 const createSnapshotJsonRoundTrip = (): FullSnapshotFile => {
-  const start = '2026-12-01'
-  const days = Array.from({ length: PLAN_DAY_COUNT }, (_, index) => ({
-    date: `2026-12-0${index + 1}`,
-    status: 'pending' as const,
-    plannedMinutes: 120,
-    actualMinutes: 0,
-    completedAt: null,
-    note: '',
-    tasks: [
-      {
-        id: `t-${index}`,
-        subjectId: 'math',
-        subjectName: '数学',
-        title: '高数刷题',
-        minutes: 120,
-        weakPointId: null,
-        completed: false,
-      },
-    ],
-  }))
   const snapshot: FullSnapshotFile = {
     schemaVersion: 1,
     exportedAt: '2026-12-24T08:00:00.000Z',
@@ -199,27 +152,6 @@ const createSnapshotJsonRoundTrip = (): FullSnapshotFile => {
           spaceId: 'global',
         },
       ],
-      flashcards: { cards: [createFlashcard()], reviewLogs: [] },
-      planner: {
-        version: 1,
-        plans: [
-          {
-            id: 'plan-1',
-            examDate: '2026-12-20',
-            startDate: start,
-            endDate: '2026-12-07',
-            subjects: [{ id: 'math', name: '数学' }],
-            dailyMinutes: 120,
-            weakPoints: [],
-            unavailableDates: [],
-            days,
-            createdAt: 1766000000000,
-            updatedAt: 1766000000000,
-          },
-        ],
-        reviews: [],
-        activePlanId: 'plan-1',
-      },
       customSkills: [
         {
           name: 'my-math-coach',
@@ -381,7 +313,6 @@ test('vc-backup-v1 快照 JSON 往返后完整校验通过且日期字段被还�
   const raw = createSnapshotJsonRoundTrip()
   const validated = validateFullSnapshot(raw)
   assert.equal(validated.schemaVersion, 1)
-  assert.equal(validated.payload.flashcards.cards[0].fsrs.dueAt instanceof Date, true)
   assert.equal(validated.payload.sessions[0].messages[0].id, 'msg-1')
   const summary = summarizeFullSnapshot(validated)
   assert.deepEqual(
@@ -389,12 +320,31 @@ test('vc-backup-v1 快照 JSON 往返后完整校验通过且日期字段被还�
       sessions: summary.sessionCount,
       messages: summary.messageCount,
       memories: summary.memoryCount,
-      flashcards: summary.flashcardCount,
-      plans: summary.planCount,
       skills: summary.customSkillCount,
     },
-    { sessions: 1, messages: 1, memories: 1, flashcards: 1, plans: 1, skills: 1 }
+    { sessions: 1, messages: 1, memories: 1, skills: 1 }
   )
+})
+
+test('validateFullSnapshot 宽容忽略旧版备份中的 flashcards 与 planner 字段', () => {
+  const legacy = createSnapshotJsonRoundTrip() as unknown as Record<string, unknown>
+  const payload = legacy.payload as Record<string, unknown>
+  payload.flashcards = {
+    cards: [{ id: 'old-card', front: '题干', back: '答案', fsrs: { dueAt: '2026-12-25T00:00:00.000Z' } }],
+    reviewLogs: [],
+  }
+  payload.planner = { version: 1, plans: [{ id: 'old-plan' }], reviews: [], activePlanId: 'old-plan' }
+
+  const validated = validateFullSnapshot(legacy)
+  const summary = summarizeFullSnapshot(validated)
+  assert.equal(validated.payload.sessions.length, 1)
+  assert.equal(validated.payload.memories.length, 1)
+  assert.equal(validated.payload.projects.length, 1)
+  assert.equal(validated.payload.customSkills.length, 1)
+  assert.equal(summary.sessionCount, 1)
+  assert.equal(summary.customSkillCount, 1)
+  assert.equal('flashcards' in validated.payload, false)
+  assert.equal('planner' in validated.payload, false)
 })
 
 test('validateFullSnapshot 拒绝错误版本、损坏结构、非法技能名与内置技能混入', () => {
@@ -457,22 +407,6 @@ test('validateFullSnapshot 拒绝错误版本、损坏结构、非法技能名�
         const payload = d.payload as Record<string, unknown>
         const sessions = payload.sessions as Array<Record<string, unknown>>
         sessions[0].group = { participants: [{ id: 'p' }] }
-      })
-    )
-  )
-  assert.throws(() =>
-    validateFullSnapshot(
-      withPatch((d) => {
-        const payload = d.payload as Record<string, unknown>
-        payload.flashcards = { cards: [{ id: 'broken' }], reviewLogs: [] }
-      })
-    )
-  )
-  assert.throws(() =>
-    validateFullSnapshot(
-      withPatch((d) => {
-        const payload = d.payload as Record<string, unknown>
-        payload.planner = { version: 2, plans: [] }
       })
     )
   )

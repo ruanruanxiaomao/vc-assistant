@@ -7,6 +7,7 @@ import { IconButton } from '../base/IconButton.js'
 import { openMobileSider } from '../sider/mobileSiderState.js'
 import { ModelSelector } from '../chatInput/ModelSelector.js'
 import { SkillButton } from '../chatInput/SkillButton.js'
+import { McpButton } from '../chatInput/McpButton.js'
 import { AutoReadToggle } from './AutoReadToggle.js'
 import { BrowserPaneToggle } from '../browser/BrowserPane.js'
 import { SessionWorkspaceButton } from './SessionWorkspaceButton.js'
@@ -73,6 +74,7 @@ export const MobileHeader = ({ sessionId }: { sessionId: string | null }) => {
             <BrowserPaneToggle sessionId={sessionId} />
             <SessionWorkspaceButton sessionId={sessionId} />
             <SkillButton sessionId={sessionId} />
+            <McpButton />
             <VoiceCallButton label />
           </div>
         </div>

@@ -33,7 +33,7 @@
   color: var(--text-primary);
   background-color: var(--glass-surface-strong);
   border: 1px solid var(--glass-border);
-  backdrop-filter: blur(18px) saturate(1.15);
+  backdrop-filter: blur(var(--glass-blur)) saturate(1.15);
   box-shadow:
     var(--shadow-float),
     inset 0 1px 0 var(--glass-highlight);
@@ -104,7 +104,7 @@
   height: 100dvh;
   max-width: none;
   max-height: none;
-  padding: calc(14px + env(safe-area-inset-top)) 24px calc(16px + env(safe-area-inset-bottom));
+  padding: calc(14px + env(safe-area-inset-top, 0px)) 24px calc(16px + env(safe-area-inset-bottom, 0px));
   border-radius: 0;
   background-color: var(--bg-app);
   box-shadow: none;

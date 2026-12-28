@@ -15,7 +15,7 @@
   flex-direction: column;
   width: min(100vw, 560px);
   max-height: 88dvh;
-  padding: 10px 20px calc(18px + env(safe-area-inset-bottom));
+  padding: 10px 20px calc(18px + env(safe-area-inset-bottom, 0px));
   overflow-y: auto;
   border: 1px solid var(--border-hairline);
   border-bottom: none;

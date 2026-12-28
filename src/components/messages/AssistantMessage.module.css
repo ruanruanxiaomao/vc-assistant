@@ -3,7 +3,6 @@
   display: flex;
   align-items: flex-start;
   gap: 12px;
-  animation: msg-enter 0.36s cubic-bezier(0.22, 1, 0.36, 1);
 
   &:hover .actions,
   &:focus-within .actions {
@@ -11,7 +10,24 @@
   }
 
   :global(.ds-assistant-message-main-content) {
-    padding-bottom: 6px;
+    padding-bottom: 12px;
+  }
+
+  /* 历史消息离屏自动跳过布局与绘制，长对话滑动与弹键盘恒定流畅 */
+  &:not(:last-child) {
+    content-visibility: auto;
+    contain-intrinsic-size: auto 180px;
+  }
+
+  &:last-child {
+    animation: msg-enter 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+}
+
+@keyframes msg-enter {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
   }
 }
 
@@ -181,19 +197,19 @@
   align-items: center;
   flex-wrap: wrap;
   gap: 10px;
-  padding-top: 12px;
-  padding-bottom: 10px;
+  padding-top: 8px;
+  padding-bottom: 12px;
 }
 
 .usage {
   margin-left: auto;
   color: var(--text-muted);
   font-family: var(--ds-font-family-code);
-  font-size: 9.5px;
-  line-height: 15px;
+  font-size: 11px;
+  line-height: 16px;
   font-variant-numeric: tabular-nums;
   letter-spacing: 0.015em;
-  opacity: 0.68;
+  opacity: 0.62;
   user-select: none;
 }
 
@@ -229,6 +245,10 @@
 
 @media (hover: none) {
   .actions {
+    opacity: 0.48;
+  }
+
+  .lastMessage .actions {
     opacity: 1;
   }
 }

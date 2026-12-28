@@ -1,21 +1,9 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { useTranslate } from '../../i18n/index.js'
 import type { TranslationKey } from '../../i18n/index.js'
-import { FlashcardsPanel } from '../flashcards/FlashcardsPanel.js'
-import { MeetingPanel } from '../meeting/MeetingPanel.js'
+import { AudioWorkspacePanel } from '../audio/AudioWorkspacePanel.js'
 import { OcrPanel } from '../ocr/OcrPanel.js'
-import { PlannerPanel } from '../planner/PlannerModule.js'
-import { RssMorningBrief } from '../rss/RssMorningBrief.js'
-import { VoiceNotesPanel } from '../voiceNotes/VoiceNotesPanel.js'
-import {
-  IconCalendarOutline16,
-  IconCardsOutline16,
-  IconMicOutline16,
-  IconPlayMediaOutline16,
-  IconRssOutline16,
-  IconScanOutline16,
-  IconSparkles16,
-} from '../base/icons.js'
+import { IconMicOutline16, IconScanOutline16, IconSparkles16 } from '../base/icons.js'
 import { PageShell } from '../navigation/PageShell.js'
 import {
   closeFeatureCenter,
@@ -32,34 +20,6 @@ const features: {
   icon: ReactNode
 }[] = [
   {
-    id: 'planner',
-    titleKey: 'featurePlannerTitle',
-    descriptionKey: 'featurePlannerDescription',
-    metaKey: 'featurePlannerMeta',
-    icon: <IconCalendarOutline16 />,
-  },
-  {
-    id: 'flashcards',
-    titleKey: 'featureFlashcardsTitle',
-    descriptionKey: 'featureFlashcardsDescription',
-    metaKey: 'featureFlashcardsMeta',
-    icon: <IconCardsOutline16 />,
-  },
-  {
-    id: 'voice',
-    titleKey: 'featureVoiceNotesTitle',
-    descriptionKey: 'featureVoiceNotesDescription',
-    metaKey: 'featureVoiceNotesMeta',
-    icon: <IconMicOutline16 />,
-  },
-  {
-    id: 'meeting',
-    titleKey: 'featureMeetingTitle',
-    descriptionKey: 'featureMeetingDescription',
-    metaKey: 'featureMeetingMeta',
-    icon: <IconPlayMediaOutline16 />,
-  },
-  {
     id: 'ocr',
     titleKey: 'featureOcrTitle',
     descriptionKey: 'featureOcrDescription',
@@ -67,11 +27,11 @@ const features: {
     icon: <IconScanOutline16 />,
   },
   {
-    id: 'rss',
-    titleKey: 'featureRssTitle',
-    descriptionKey: 'featureRssDescription',
-    metaKey: 'featureRssMeta',
-    icon: <IconRssOutline16 />,
+    id: 'audio',
+    titleKey: 'featureAudioTitle',
+    descriptionKey: 'featureAudioDescription',
+    metaKey: 'featureAudioMeta',
+    icon: <IconMicOutline16 />,
   },
 ]
 
@@ -99,12 +59,8 @@ export const FeatureCenter = () => {
       {selectedFeature ? (
         <div className={styles.module}>
           <div className={styles.moduleContent}>
-            {selected === 'planner' ? <PlannerPanel /> : null}
-            {selected === 'flashcards' ? <FlashcardsPanel /> : null}
-            {selected === 'voice' ? <VoiceNotesPanel /> : null}
-            {selected === 'meeting' ? <MeetingPanel /> : null}
             {selected === 'ocr' ? <OcrPanel /> : null}
-            {selected === 'rss' ? <RssMorningBrief /> : null}
+            {selected === 'audio' ? <AudioWorkspacePanel /> : null}
           </div>
         </div>
       ) : (

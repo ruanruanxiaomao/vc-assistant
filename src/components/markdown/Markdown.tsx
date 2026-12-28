@@ -1,5 +1,6 @@
 import { memo, useEffect, useMemo, useRef } from 'react'
 import type { Source } from '../../services/chat/view.js'
+import { splitStableMarkdownBlocks } from '../../services/markdown/splitBlocks.js'
 import { toMdAst, type StreamFadeSegment } from '../../services/markdown/parse.js'
 import { useScrollToBottom } from '../messages/scrollContext.js'
 import { MarkdownAstRenderer } from './MarkdownAstRenderer.js'
@@ -61,10 +62,32 @@ const useStreamFadeSegments = (
   return segments
 }
 
+/** 已闭合的稳定块：内容不变即永远不重解析 AST、不重渲染 */
+const StableMarkdownBlock = memo(function StableMarkdownBlock({
+  content,
+  className,
+  disableLink,
+  sources,
+  onUpdate = () => {},
+}: {
+  content: string
+  className?: string
+  disableLink: boolean
+  sources?: Source[]
+  onUpdate?: () => void
+}) {
+  const ast = useMemo(
+    () => (content ? toMdAst(content, { sources, disableLink }) : null),
+    [content, sources, disableLink]
+  )
+  return ast ? (
+    <MarkdownAstRenderer className={className} ast={ast} loading={false} onUpdate={onUpdate} />
+  ) : null
+})
+
 /**
- * 渲染链路：节流 → 解析 AST → 渲染。
- * 传入 sources 时把正文里的 [citation:N] 渲染为角标；
- * 流式追加的文本会被包成淡入片段，末尾由 CSS 绘制内联光标。
+ * 渲染链路：流式态闭合块冻结 + 尾块节流解析 → AST → 渲染；
+ * 传入 sources 时把正文里的 [citation:N] 渲染为角标；末尾新增文本淡入并绘制内联光标。
  */
 export const Markdown = memo(function Markdown({
   content,
@@ -86,26 +109,49 @@ export const Markdown = memo(function Markdown({
   marginToc?: boolean
 }) {
   const scrollToBottom = useScrollToBottom()
-  const throttledMarkdown = useThrottleMarkdownRender(content, loading)
-  const streamFade = useStreamFadeSegments(throttledMarkdown, loading, cacheKey)
+  const canSplit = loading && !marginToc
+  const { stableBlocks, tail } = useMemo(
+    () => (canSplit ? splitStableMarkdownBlocks(content) : { stableBlocks: [], tail: content }),
+    [canSplit, content]
+  )
+  const throttledText = useThrottleMarkdownRender(tail, canSplit)
+  const streamFade = useStreamFadeSegments(
+    throttledText,
+    canSplit,
+    `${cacheKey}:tail:${stableBlocks.length}`
+  )
   const ast = useMemo(
     () =>
-      throttledMarkdown ? toMdAst(throttledMarkdown, { sources, disableLink, streamFade }) : null,
-    [throttledMarkdown, sources, disableLink, streamFade]
+      throttledText ? toMdAst(throttledText, { sources, disableLink, streamFade }) : null,
+    [throttledText, sources, disableLink, streamFade]
   )
   const onRenderRef = useRef(onRender)
   onRenderRef.current = onRender
   useEffect(() => {
     onRenderRef.current?.()
-  }, [throttledMarkdown])
-  return ast ? (
-    <MarkdownAstRenderer
-      key={cacheKey}
-      className={className}
-      ast={ast}
-      loading={loading}
-      onUpdate={scrollToBottom}
-      marginToc={marginToc}
-    />
-  ) : null
+  }, [throttledText, stableBlocks.length])
+  return (
+    <>
+      {stableBlocks.map((block, index) => (
+        <StableMarkdownBlock
+          key={`${cacheKey}:stable:${index}`}
+          content={block}
+          className={className}
+          sources={sources}
+          disableLink={disableLink}
+          onUpdate={scrollToBottom}
+        />
+      ))}
+      {ast ? (
+        <MarkdownAstRenderer
+          key={`${cacheKey}:${canSplit ? 'tail' : 'full'}`}
+          className={className}
+          ast={ast}
+          loading={canSplit}
+          onUpdate={scrollToBottom}
+          marginToc={marginToc}
+        />
+      ) : null}
+    </>
+  )
 })

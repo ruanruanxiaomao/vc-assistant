@@ -1,7 +1,7 @@
 import { create } from 'zustand'
 import { closeAppPage, openAppPage } from '../navigation/appPageState.js'
 
-export type FeatureId = 'planner' | 'flashcards' | 'voice' | 'meeting' | 'ocr' | 'rss'
+export type FeatureId = 'ocr' | 'audio'
 
 type FeatureCenterState = {
   open: boolean

@@ -34,7 +34,7 @@ body[data-ds-dark-theme] .newFileModal {
   border: 1px solid var(--glass-border);
   border-radius: 15px;
   background: var(--glass-surface-strong);
-  backdrop-filter: blur(12px) saturate(1.1);
+  backdrop-filter: blur(var(--glass-blur)) saturate(1.1);
 }
 
 .tab {
@@ -1886,7 +1886,7 @@ body[data-ds-dark-theme] .newFileModal {
   padding: 10px 12px;
   border-radius: 14px;
   background: rgba(250, 251, 253, 0.94);
-  backdrop-filter: blur(12px);
+  backdrop-filter: blur(var(--glass-blur));
   box-shadow: 0 6px 24px rgba(20, 30, 50, 0.18);
   border: 1px solid rgba(120, 130, 150, 0.25);
 }
@@ -1951,7 +1951,8 @@ body[data-ds-dark-theme] .newFileModal {
   color: #15803d;
 }
 
-:global(body.dark) .kyPillOnline {
+:global(body.dark) .kyPillOnline,
+:global([data-ds-dark-theme]) .kyPillOnline {
   color: #4ade80;
 }
 

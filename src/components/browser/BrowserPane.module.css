@@ -501,8 +501,8 @@
     box-shadow: var(--shadow-lift);
     color: var(--text-secondary);
     font-size: 12px;
-    backdrop-filter: blur(18px) saturate(1.2);
-    -webkit-backdrop-filter: blur(18px) saturate(1.2);
+    backdrop-filter: blur(var(--glass-blur)) saturate(1.2);
+    -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(1.2);
 
     &::before {
       display: block;

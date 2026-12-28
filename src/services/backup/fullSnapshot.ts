@@ -6,10 +6,6 @@ import type {
   McpServerConfig,
   ToolPolicyOverrides,
 } from '../settings.js'
-import type { FlashcardsSnapshot } from '../flashcards/types.js'
-import { parseFlashcardsSnapshot } from '../flashcards/store.js'
-import type { PlannerSnapshot } from '../planner/types.js'
-import { parsePlannerSnapshot } from '../planner/store.js'
 import type { SkillSource } from '../skills/types.js'
 
 export const FULL_SNAPSHOT_SCHEMA_VERSION = 1 as const
@@ -29,8 +25,6 @@ export type FullSnapshotPayload = {
   projects: Project[]
   sessions: Session[]
   memories: MemoryEntry[]
-  flashcards: FlashcardsSnapshot
-  planner: PlannerSnapshot
   customSkills: CustomSkillSnapshot[]
 }
 
@@ -46,8 +40,6 @@ export type FullSnapshotSummary = {
   messageCount: number
   memoryCount: number
   projectCount: number
-  flashcardCount: number
-  planCount: number
   customSkillCount: number
   exportedAt: string
 }
@@ -644,14 +636,7 @@ export const validateFullSnapshot = (raw: unknown): FullSnapshotFile => {
   if (!memories) {
     throw new Error('备份文件中的长期记忆数据格式损坏')
   }
-  const flashcards = parseFlashcardsSnapshot(payload.flashcards)
-  if (!flashcards) {
-    throw new Error('备份文件中的闪卡数据格式损坏')
-  }
-  const planner = parsePlannerSnapshot(payload.planner)
-  if (!planner) {
-    throw new Error('备份文件中的备考计划数据格式损坏')
-  }
+  // 旧版 vc-backup-v1 可能带 flashcards / planner，已收敛至 KY 学习台，静默忽略以保证旧备份可恢复
   const customSkills = parseCustomSkills(payload.customSkills)
   if (!customSkills) {
     throw new Error('备份文件中的自定义技能格式损坏')
@@ -672,8 +657,6 @@ export const validateFullSnapshot = (raw: unknown): FullSnapshotFile => {
           omitKeys({ ...session } as unknown as Record<string, unknown>, EPHEMERAL_KEYS) as unknown as Session
       ),
       memories,
-      flashcards,
-      planner,
       customSkills,
     },
   }
@@ -687,8 +670,6 @@ export const summarizeFullSnapshot = (snapshot: FullSnapshotFile): FullSnapshotS
   ),
   memoryCount: snapshot.payload.memories.length,
   projectCount: snapshot.payload.projects.length,
-  flashcardCount: snapshot.payload.flashcards.cards.length,
-  planCount: snapshot.payload.planner.plans.length,
   customSkillCount: snapshot.payload.customSkills.length,
   exportedAt: snapshot.exportedAt,
 })

@@ -189,9 +189,6 @@
     color: var(--accent);
   }
 
-  .sceneCard[data-due='true'] & {
-    color: var(--accent);
-  }
 }
 
 .sceneText {
@@ -272,7 +269,8 @@
     justify-content: flex-start;
     max-width: none;
     margin: 0;
-    padding: clamp(72px, 11vh, 112px) 16px calc(24px + env(safe-area-inset-bottom));
+    overflow-y: auto;
+  padding: clamp(72px, 11vh, 112px) 16px calc(24px + env(safe-area-inset-bottom, 0px));
     overflow-y: auto;
     overscroll-behavior-y: contain;
     -webkit-overflow-scrolling: touch;

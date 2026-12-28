@@ -91,3 +91,10 @@
     }
   }
 }
+
+/* Android 原生端由系统 adjustResize 控制可见高度，前端只保持全屏固定容器。 */
+:global(html[data-platform='android']) .frame {
+  position: fixed;
+  inset: 0;
+  height: 100%;
+}

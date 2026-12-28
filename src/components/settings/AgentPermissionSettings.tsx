@@ -15,7 +15,7 @@ const PROFILES: Array<{ value: CapabilityProfile; label: string; description: st
     value: 'readonly',
     label: '只读学习',
     description:
-      '可搜索、读网页、读工作区/挂载文件、检索记忆与笔记、同步 KY 资料/闪卡；禁止其他写入、删除、浏览器操控与设备操作。',
+      '可搜索、读网页、读工作区/挂载文件、检索记忆与笔记、同步 KY 资料；禁止其他写入、删除、浏览器操控与设备操作。',
   },
   {
     value: 'workspace',
@@ -36,7 +36,7 @@ const POLICY_TOOLS: Array<{ name: string; label: string; hint: string }> = [
   { name: 'delete_file', label: '删除工作区文件', hint: '删除工作区文件或目录' },
   { name: 'generate_pdf', label: '生成 PDF', hint: '在工作区生成 PDF' },
   { name: 'generate_document', label: '生成文档', hint: 'DOCX / XLSX / PPTX / EPUB 等' },
-  { name: 'import_ky_bundle', label: '导入 KY 数据', hint: '写入学习笔记与闪卡（只读档位允许）' },
+  { name: 'import_ky_bundle', label: '导入 KY 数据', hint: '写入学习笔记至知识库（只读档位允许）' },
   { name: 'save_reading', label: '保存稍后读', hint: '写入 reading/ 并投递到 KY' },
   { name: 'send_file_to_ky', label: '投递文件到 KY', hint: '发送工作区 JSON/文档到 KY 并实时导入' },
   { name: 'publish_ky_reader', label: '构建 KY 精读', hint: '校验双语精读并落盘投递到 KY' },

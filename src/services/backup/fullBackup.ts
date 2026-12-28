@@ -4,8 +4,6 @@ import { enqueueHistoryBackup } from '../chat/backup.js'
 import * as db from '../chat/db.js'
 import { replaceFullSnapshotData } from '../chat/store.js'
 import { useSettings, saveRestoredSettings } from '../settings.js'
-import { getFlashcardsSnapshot, replaceFlashcardsSnapshot } from '../flashcards/store.js'
-import { usePlanner, replacePlannerSnapshot } from '../planner/store.js'
 import { useProjects } from '../projects/projects.js'
 import { listInstalledSkills, createSkill, setSkillEnabled } from '../skills/skills.js'
 import {
@@ -48,7 +46,6 @@ const collectCustomSkills = async (): Promise<CustomSkillSnapshot[]> => {
 
 /** 读取当前全部数据构建 vc-backup-v1 快照（导出的外部文件默认不含密钥与附件二进制）。 */
 export const buildFullSnapshot = async (includeSecrets = false): Promise<FullSnapshotFile> => {
-  const plannerState = usePlanner.getState()
   const settings = useSettings.getState()
   return {
     schemaVersion: FULL_SNAPSHOT_SCHEMA_VERSION,
@@ -61,13 +58,6 @@ export const buildFullSnapshot = async (includeSecrets = false): Promise<FullSna
       projects: await db.loadProjects(),
       sessions: await db.loadAllSessions(),
       memories: await db.listMemories(),
-      flashcards: getFlashcardsSnapshot(),
-      planner: {
-        version: 1,
-        plans: plannerState.plans,
-        reviews: plannerState.reviews,
-        activePlanId: plannerState.activePlanId,
-      },
       customSkills: await collectCustomSkills(),
     },
   }
@@ -136,8 +126,6 @@ const applyLocalStores = async (
     payload.settingsWithoutSecrets,
     { restoreStoredSecrets }
   )
-  replaceFlashcardsSnapshot(payload.flashcards)
-  replacePlannerSnapshot(payload.planner)
   saveRestoredSettings(nextSettings)
   useProjects.setState({
     ready: true,
@@ -162,7 +150,7 @@ const restoreValidatedSnapshot = async (
     throw new Error('恢复前自动备份失败，已取消恢复以保护现有数据', { cause: error })
   }
 
-  // 2. 单事务原子替换会话/项目/记忆；随后恢复闪卡、计划表、设置与自定义技能。
+  // 2. 单事务原子替换会话/项目/记忆；随后恢复设置与自定义技能。
   // 若后续步骤失败，补偿回滚 IndexedDB 与本地存储；回滚失败必须显式报出。
   await replaceFullSnapshotData({
     sessions: snapshot.payload.sessions,

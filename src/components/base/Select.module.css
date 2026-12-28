@@ -71,7 +71,7 @@
   border-radius: 12px;
   border: 1px solid var(--glass-border);
   background: var(--glass-surface-strong);
-  backdrop-filter: blur(18px) saturate(1.2);
+  backdrop-filter: blur(var(--glass-blur)) saturate(1.2);
   box-shadow:
     var(--shadow-float),
     inset 0 1px 0 var(--glass-highlight);

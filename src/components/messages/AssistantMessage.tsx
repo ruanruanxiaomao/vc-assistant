@@ -77,10 +77,10 @@ export const AssistantMessage = memo(function AssistantMessage({
   const isMobile = useIsMobile()
   const showThinking = useSettings((state) => state.showThinking)
   const memoryMode = useSettings((state) => state.memoryMode)
-  const clawdMode = useClawd((state) => state.mode)
-  const sessionTitle = useChatStore(
-    (state) => state.sessions.find((item) => item.id === sessionId)?.title
-  )
+  // 仅最后一条正在流式的消息订阅 Clawd 模式，历史消息 selector 恒为 'idle'，0 次多余重渲染
+  const clawdMode = useClawd((state) => (isLast && streaming ? state.mode : 'idle'))
+  // 非响应式按需读取，避免全量历史消息订阅 sessions 列表
+  const sessionTitle = useChatStore.getState().sessions.find((item) => item.id === sessionId)?.title
   const thinkingLevel = message.thinkingLevel ?? (message.thinking ? 'medium' : 'off')
   const thinkingVisible = showThinking && thinkingLevel !== 'off'
   const view = useReplyView(message, streaming, thinkingVisible)
@@ -162,7 +162,7 @@ export const AssistantMessage = memo(function AssistantMessage({
   }
   return (
     <div
-      className={clsx(styles.message, isMobile && styles.mobile)}
+      className={clsx(styles.message, isMobile && styles.mobile, isLast && styles.lastMessage)}
       data-message-id={message.id}
       data-role="assistant"
     >
@@ -198,7 +198,7 @@ export const AssistantMessage = memo(function AssistantMessage({
             cacheKey={message.id}
             disableLink={false}
             sources={view.sources}
-            marginToc
+            marginToc={!streaming}
           />
         ) : null}
         {!refused ? (

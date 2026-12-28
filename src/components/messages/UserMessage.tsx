@@ -1,7 +1,7 @@
 import { useTranslate } from '../../i18n/index.js'
 import clsx from 'clsx'
-import { memo, useLayoutEffect, useRef, useState } from 'react'
-import { useIsMobile } from '../../app/viewport.js'
+import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useInputCapabilities } from '../../app/platform.js'
 import { IconEditOutline16 } from '../base/icons.js'
 import { getFileViewType, isImage } from '../../services/attachments.js'
 import { editMessage, retryUpload } from '../../services/chat/store.js'
@@ -43,8 +43,14 @@ export const UserMessage = memo(function UserMessage({
   const [editing, setEditing] = useState(false)
   const [draft, setDraft] = useState(message.content)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
-  const isMobile = useIsMobile()
+  const caps = useInputCapabilities()
   const canSend = !busy && (draft.trim() !== '' || message.files.length > 0)
+
+  useEffect(() => {
+    if (editing) {
+      requestAnimationFrame(() => textareaRef.current?.focus({ preventScroll: true }))
+    }
+  }, [editing])
 
   useLayoutEffect(() => {
     const textarea = textareaRef.current
@@ -62,7 +68,7 @@ export const UserMessage = memo(function UserMessage({
   }
 
   return (
-    <div className={clsx(styles.container, isFirst && styles.isFirst)}>
+    <div className={clsx(styles.container, isFirst && styles.isFirst, isLast && styles.lastMessage)}>
       {message.files.length > 0 ? (
         <div
           className={clsx(
@@ -86,7 +92,7 @@ export const UserMessage = memo(function UserMessage({
             ref={textareaRef}
             className={styles.textarea}
             aria-label={t('editMessage')}
-            autoFocus
+            autoFocus={caps.allowAutoFocus}
             rows={1}
             value={draft}
             disabled={busy}
@@ -97,7 +103,12 @@ export const UserMessage = memo(function UserMessage({
               }
               if (event.key === 'Escape') {
                 setEditing(false)
-              } else if (event.key === 'Enter' && !event.shiftKey && !event.ctrlKey && !isMobile) {
+              } else if (
+                event.key === 'Enter' &&
+                !event.shiftKey &&
+                !event.ctrlKey &&
+                caps.allowAutoFocus
+              ) {
                 event.preventDefault()
                 sendEdit()
               }

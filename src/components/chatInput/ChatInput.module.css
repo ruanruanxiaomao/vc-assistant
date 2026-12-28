@@ -624,3 +624,29 @@
     margin-left: auto;
   }
 }
+
+.stopButton {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 32px;
+  height: 32px;
+  margin-left: 4px;
+  padding: 0;
+  border: 1px solid color-mix(in srgb, var(--accent) 48%, transparent);
+  border-radius: 50%;
+  background: var(--bg-elevated);
+  color: var(--accent);
+  cursor: pointer;
+}
+
+@media (pointer: coarse) {
+  .right button,
+  .sendButton,
+  .stopButton {
+    min-width: 36px;
+    min-height: 36px;
+  }
+}
+

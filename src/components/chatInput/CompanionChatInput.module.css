@@ -44,9 +44,23 @@
 .composer {
   display: flex;
   flex: 1;
+  width: 100%;
   min-width: 0;
   flex-direction: column;
   gap: 1px;
+}
+
+/* 宽屏下辅助状态挂在输入框左侧外缘，让输入框本体与消息列/交付卡片严格中轴对齐 */
+@media (min-width: 1180px) {
+  .companion {
+    position: relative;
+  }
+
+  .side {
+    position: absolute;
+    right: calc(100% + 12px);
+    bottom: 6px;
+  }
 }
 
 @media not all and (min-width: 1024px) {

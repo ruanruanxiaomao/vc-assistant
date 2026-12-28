@@ -115,7 +115,11 @@ export const trimSessionCache = () => {
   }
 }
 
-export const updateSession = (id: string, update: (session: Session) => Session) => {
+export const updateSession = (
+  id: string,
+  update: (session: Session) => Session,
+  options?: { skipIndexInvalidation?: boolean }
+) => {
   set((state) => {
     const previous = Object.hasOwn(state.sessionCache, id) ? state.sessionCache[id] : undefined
     if (!previous) {
@@ -136,18 +140,24 @@ export const updateSession = (id: string, update: (session: Session) => Session)
           ),
     }
   })
-  invalidateConversationHistoryIndex(id)
+  if (!options?.skipIndexInvalidation) {
+    invalidateConversationHistoryIndex(id)
+  }
 }
 
 export const updateReply = (sessionId: string, reply: AssistantMessage) =>
-  updateSession(sessionId, (session) => ({
-    ...session,
-    messages: session.messages.map((message) =>
-      message.id === reply.id
-        ? { ...reply, parentId: message.parentId, selectedChildId: message.selectedChildId }
-        : message
-    ),
-  }))
+  updateSession(
+    sessionId,
+    (session) => ({
+      ...session,
+      messages: session.messages.map((message) =>
+        message.id === reply.id
+          ? { ...reply, parentId: message.parentId, selectedChildId: message.selectedChildId }
+          : message
+      ),
+    }),
+    { skipIndexInvalidation: true }
+  )
 
 export const persist = (sessionId: string) => {
   const session = getSession(sessionId)

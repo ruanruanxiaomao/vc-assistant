@@ -1,6 +1,8 @@
 html,
 body {
   height: 100%;
+  overflow: hidden;
+  overscroll-behavior: none;
 }
 
 /* Keep app content above the full-screen background layer. */
@@ -8,6 +10,8 @@ body {
   position: relative;
   z-index: 1;
   height: 100%;
+  overflow: hidden;
+  overscroll-behavior: none;
 }
 
 :root {
@@ -245,17 +249,14 @@ body.change-theme *::after {
   }
 }
 
-@media not all and (min-width: 1024px) {
-  html,
-  body,
-  #root {
-    height: 100%;
-    overflow: hidden;
-    overscroll-behavior-y: none;
-  }
+/* Glass surfaces degrade to solid, high-contrast surfaces when the OS asks for it. */
+html[data-platform='android'] {
+  --glass-blur: 0px;
+  --glass-surface-input: color-mix(in srgb, var(--bg-elevated) 96%, transparent);
+  --glass-surface-strong: color-mix(in srgb, var(--bg-elevated) 98%, transparent);
 }
 
-/* Glass surfaces degrade to solid, high-contrast surfaces when the OS asks for it. */
+/* Glass surfaces degrade to solid, high-contrast surfaces when transparency is reduced. */
 @media (prefers-reduced-transparency: reduce) {
   body {
     --glass-surface: var(--dsw-alias-bg-layer-2, var(--bg-surface));

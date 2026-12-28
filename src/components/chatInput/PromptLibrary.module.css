@@ -12,7 +12,7 @@
   border: 1px solid var(--border-hairline);
   border-radius: 16px;
   background: var(--glass-surface-strong);
-  backdrop-filter: blur(18px) saturate(1.2);
+  backdrop-filter: blur(var(--glass-blur)) saturate(1.2);
   box-shadow:
     var(--shadow-float),
     inset 0 1px 0 var(--glass-highlight);

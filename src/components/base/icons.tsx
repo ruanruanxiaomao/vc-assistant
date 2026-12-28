@@ -249,20 +249,6 @@ export const IconDatabaseOutline16 = makeOutlineIcon([
   'M4 12v7c0 1.66 3.58 3 8 3s8-1.34 8-3v-7',
 ])
 
-export const IconCalendarOutline16 = makeOutlineIcon([
-  'M5 4h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z',
-  'M16 2v4',
-  'M8 2v4',
-  'M3 10h18',
-])
-
-export const IconCardsOutline16 = makeOutlineIcon([
-  'M8 7h11a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2z',
-  'M16 3H5a2 2 0 0 0-2 2v11',
-  'M10 12h6',
-  'M10 16h4',
-])
-
 export const IconScanOutline16 = makeOutlineIcon([
   'M4 8V5a1 1 0 0 1 1-1h3',
   'M16 4h3a1 1 0 0 1 1 1v3',
@@ -270,12 +256,6 @@ export const IconScanOutline16 = makeOutlineIcon([
   'M8 20H5a1 1 0 0 1-1-1v-3',
   'M7 9h10',
   'M7 13h7',
-])
-
-export const IconRssOutline16 = makeOutlineIcon([
-  'M5 12a7 7 0 0 1 7 7',
-  'M5 5a14 14 0 0 1 14 14',
-  'M5 19h.01',
 ])
 
 export const IconSunOutline16 = makeOutlineIcon([

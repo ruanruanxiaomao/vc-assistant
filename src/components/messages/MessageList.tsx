@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { useIsMobile } from '../../app/viewport.js'
 import {
   buildMessageVersions,
   getVisibleMessages,
@@ -9,6 +8,7 @@ import { selectMessageVersion } from '../../services/chat/store.js'
 import { addDraftQuote } from '../../services/chat/drafts.js'
 import type { Session } from '../../services/chat/types.js'
 import { closeSearchPanel } from '../search/searchPanelState.js'
+import { IconChevronDownOutline14 } from '../base/icons.js'
 import { AssistantMessage } from './AssistantMessage.js'
 import { ScrollToBottomContext } from './scrollContext.js'
 import { UserMessage } from './UserMessage.js'
@@ -43,23 +43,21 @@ export const MessageList = ({
   streaming: boolean
   footer: React.ReactNode
 }) => {
-  const isMobile = useIsMobile()
   const scrollRef = useRef<HTMLDivElement>(null)
   const contentRef = useRef<HTMLDivElement>(null)
   const stickyRef = useRef(true)
   const scrollTopRef = useRef(0)
   const restoreScrollRef = useRef<{ messageId: string; top: number } | null>(null)
+  const tapRef = useRef<{ x: number; y: number; time: number } | null>(null)
+  const prevVersionsRef = useRef<ReadonlyMap<string, MessageVersions>>(new Map())
+  const [showScrollBottom, setShowScrollBottom] = useState(false)
+  const showScrollBottomRef = useRef(false)
   const messages = getVisibleMessages(session)
-  const [previousVersions, setPreviousVersions] = useState(() =>
-    buildMessageVersions(session, new Map())
-  )
-  const versions = useMemo(
-    () => buildMessageVersions(session, previousVersions),
-    [session, previousVersions]
-  )
-  if (versions !== previousVersions) {
-    setPreviousVersions(versions)
-  }
+  const versions = useMemo(() => {
+    const next = buildMessageVersions(session, prevVersionsRef.current)
+    prevVersionsRef.current = next
+    return next
+  }, [session])
   const lastMessageId = messages.at(-1)?.id
   const scrollToBottom = useCallback(() => {
     const el = scrollRef.current
@@ -67,6 +65,16 @@ export const MessageList = ({
       el.scrollTop = el.scrollHeight
       scrollTopRef.current = el.scrollTop
     }
+  }, [])
+  const scrollToBottomSmooth = useCallback(() => {
+    const el = scrollRef.current
+    if (!el) {
+      return
+    }
+    stickyRef.current = true
+    el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' })
+    showScrollBottomRef.current = false
+    setShowScrollBottom(false)
   }, [])
 
   // 内容、键盘和输入框高度变化时，继续遵循当前跟随状态。
@@ -80,7 +88,7 @@ export const MessageList = ({
     observer.observe(content)
     observer.observe(scroll)
     return () => observer.disconnect()
-  }, [isMobile, scrollToBottom])
+  }, [scrollToBottom])
 
   // 切换版本后将选择器留在原位置，避免回答长短变化导致操作区跳出视口。
   useLayoutEffect(() => {
@@ -115,7 +123,7 @@ export const MessageList = ({
     [session.id, streaming]
   )
 
-  // 跨移动端断点时切换滚动层，并保持输入框及当前阅读位置。
+  // 维持当前阅读位置与贴底跟随状态。
   useLayoutEffect(() => {
     const el = scrollRef.current
     if (!el) {
@@ -127,7 +135,8 @@ export const MessageList = ({
       el.scrollTop = scrollTopRef.current
     }
     const onScroll = () => {
-      const nearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < STICKY_THRESHOLD
+      const distanceToBottom = el.scrollHeight - el.scrollTop - el.clientHeight
+      const nearBottom = distanceToBottom < STICKY_THRESHOLD
       // 仅在用户向上滚动时停止跟随底部，布局或内容增高时保持跟随状态。
       if (nearBottom) {
         stickyRef.current = true
@@ -135,10 +144,49 @@ export const MessageList = ({
         stickyRef.current = false
       }
       scrollTopRef.current = el.scrollTop
+      const shouldShow = distanceToBottom > 240
+      if (shouldShow !== showScrollBottomRef.current) {
+        showScrollBottomRef.current = shouldShow
+        setShowScrollBottom(shouldShow)
+      }
     }
     el.addEventListener('scroll', onScroll, { passive: true })
     return () => el.removeEventListener('scroll', onScroll)
-  }, [isMobile, scrollToBottom])
+  }, [scrollToBottom])
+
+  const onTapStart = (event: React.PointerEvent<HTMLDivElement>) => {
+    if (!document.activeElement?.matches('textarea, input')) {
+      tapRef.current = null
+      return
+    }
+    tapRef.current = { x: event.clientX, y: event.clientY, time: Date.now() }
+  }
+
+  // 轻点消息区空白处收起软键盘，不干扰长按选词、按钮与引用气泡。
+  const onTapEnd = (event: React.PointerEvent<HTMLDivElement>) => {
+    const start = tapRef.current
+    tapRef.current = null
+    if (!start || !document.activeElement?.matches('textarea, input')) {
+      return
+    }
+    if (Date.now() - start.time >= 260) {
+      return
+    }
+    if (Math.hypot(event.clientX - start.x, event.clientY - start.y) >= 8) {
+      return
+    }
+    if (window.getSelection()?.isCollapsed === false) {
+      return
+    }
+    const target = event.target
+    if (
+      target instanceof Element &&
+      target.closest('button, a, textarea, input, select, [contenteditable="true"], [role="button"]')
+    ) {
+      return
+    }
+    ;(document.activeElement as HTMLElement | null)?.blur()
+  }
 
   const lastIndex = messages.length - 1
   const uploadRetryId = getUploadRetryId(messages, streaming)
@@ -191,44 +239,65 @@ export const MessageList = ({
   }, [streaming])
   return (
     <ScrollToBottomContext.Provider value={scrollToBottom}>
-      <div ref={isMobile ? undefined : scrollRef} className={styles.container}>
-        <div ref={isMobile ? scrollRef : undefined} className={styles.scroll}>
-          <div ref={contentRef} className={styles.column}>
-            {messages.map((message, index) =>
-              message.role === 'user' ? (
-                <UserMessage
-                  key={message.id}
-                  sessionId={session.id}
-                  message={message}
-                  retryUploadId={uploadRetryId}
-                  isFirst={index === 0}
-                  isLast={index === lastIndex || index === lastIndex - 1}
-                  busy={streaming}
-                  versions={versions.get(message.id) ?? EMPTY_VERSIONS}
-                  onSelectVersion={selectVersion}
-                />
-              ) : (
-                <AssistantMessage
-                  key={message.id}
-                  sessionId={session.id}
-                  message={message}
-                  ephemeral={session.ephemeral === true}
-                  isLast={index === lastIndex}
-                  streaming={streaming && index === lastIndex}
-                  busy={streaming}
-                  voice={
-                    message.participantId
-                      ? session.group?.participants.find(
-                          (person) => person.id === message.participantId
-                        )?.ttsVoice
-                      : undefined
-                  }
-                  versions={versions.get(message.id) ?? EMPTY_VERSIONS}
-                  onSelectVersion={selectVersion}
-                />
-              )
-            )}
+      <div
+        className={styles.container}
+        onPointerDown={onTapStart}
+        onPointerUp={onTapEnd}
+        onPointerCancel={() => {
+          tapRef.current = null
+        }}
+      >
+        <div className={styles.scrollWrap}>
+          <div ref={scrollRef} className={styles.scroll}>
+            <div ref={contentRef} className={styles.column}>
+              {messages.map((message, index) =>
+                message.role === 'user' ? (
+                  <UserMessage
+                    key={message.id}
+                    sessionId={session.id}
+                    message={message}
+                    retryUploadId={uploadRetryId}
+                    isFirst={index === 0}
+                    isLast={index === lastIndex || index === lastIndex - 1}
+                    busy={streaming}
+                    versions={versions.get(message.id) ?? EMPTY_VERSIONS}
+                    onSelectVersion={selectVersion}
+                  />
+                ) : (
+                  <AssistantMessage
+                    key={message.id}
+                    sessionId={session.id}
+                    message={message}
+                    ephemeral={session.ephemeral === true}
+                    isLast={index === lastIndex}
+                    streaming={streaming && index === lastIndex}
+                    busy={streaming}
+                    voice={
+                      message.participantId
+                        ? session.group?.participants.find(
+                            (person) => person.id === message.participantId
+                          )?.ttsVoice
+                        : undefined
+                    }
+                    versions={versions.get(message.id) ?? EMPTY_VERSIONS}
+                    onSelectVersion={selectVersion}
+                  />
+                )
+              )}
+            </div>
           </div>
+          {showScrollBottom ? (
+            <button
+              type="button"
+              className={styles.scrollBottomFab}
+              aria-label="回到底部"
+              title="回到底部"
+              onClick={scrollToBottomSmooth}
+            >
+              <IconChevronDownOutline14 />
+              {streaming ? <span className={styles.streamingDot} /> : null}
+            </button>
+          ) : null}
         </div>
         {footer}
         {quoteBubble ? (

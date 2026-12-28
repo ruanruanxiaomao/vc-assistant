@@ -5,7 +5,6 @@
  * 以及已经被 app v2 各自 exportXxx/importXxx 归一化过的数据。
  * 这里只做解析、校验和到 VC 数据结构的映射，不重新实现 app v2 的归一化。
  */
-import type { FlashcardInput } from '../flashcards/types.js'
 
 export const CONNECTOR_FORMAT = 'ky-next-connector'
 export const CONNECTOR_VERSION = 1
@@ -449,87 +448,6 @@ const flattenedText = (values: unknown): string =>
     .filter(Boolean)
     .join('\n')
 
-/** 错题 + 数学题库 + 词库进度 → 闪卡输入。词汇只带进度，释义仍需回 KY 查看。 */
-export const collectFlashcards = (bundle: ConnectorBundle): FlashcardInput[] => {
-  const inputs: FlashcardInput[] = []
-  const now = Date.now()
-
-  const wrongbook = extractWrongbookEntries(bundle.data.wrongbook)
-  if (wrongbook.length > 0) {
-    for (const entry of wrongbook) {
-      if (!isRecord(entry)) {
-        continue
-      }
-      const snap = isRecord(entry.snap) ? entry.snap : entry
-      const stem = asText(snap.stem).trim()
-      if (!stem) {
-        continue
-      }
-      const answer = asText(snap.answer)
-      const explain = asText(snap.explain)
-      const back = [answer ? `答案：${answer}` : '', explain ? `解析：${explain}` : '']
-        .filter(Boolean)
-        .join('\n')
-      if (!back) {
-        continue
-      }
-      const causes = asArray(entry.causes).map(asText).filter(Boolean)
-      const subject = asText(entry.sub) === 'en' ? '英语' : '数学'
-      inputs.push({
-        front: stem,
-        back,
-        tags: ['KY错题', subject, ...causes],
-        sourceMessageId: null,
-        createdAt: now,
-      })
-    }
-  }
-
-  const mathQuestions = extractMathQuestions(bundle.data.math)
-  for (const entry of mathQuestions) {
-    if (!isRecord(entry)) {
-      continue
-    }
-    const stem = asText(entry.stem).trim()
-    if (!stem) {
-      continue
-    }
-    const options = asArray(entry.options).map(asText).filter(Boolean)
-    const front = options.length > 0 ? `${stem}\n${options.join('\n')}` : stem
-    const answer = asText(entry.answer)
-    const steps = flattenedText(entry.explainSteps)
-    const explanation = asText(entry.explanation)
-    const back = [`答案：${answer || '见解析'}`, steps, explanation].filter(Boolean).join('\n')
-    const difficulty = asText(entry.difficulty)
-    const tags = [
-      'KY数学',
-      asText(entry.chapter),
-      asText(entry.topic),
-      difficulty ? `难度${difficulty}` : '',
-    ]
-      .map((tag) => tag.trim())
-      .filter(Boolean)
-    inputs.push({ front, back, tags, sourceMessageId: null, createdAt: now })
-  }
-
-  const srs = extractVocabSrs(bundle.data.vocab)
-  for (const [word, value] of Object.entries(srs)) {
-    if (!isRecord(value) || !word.trim()) {
-      continue
-    }
-    const stage = Number(value.s)
-    inputs.push({
-      front: word,
-      back: '（词库进度导入；释义请在 KY 词库中查看）',
-      tags: ['KY词库', Number.isFinite(stage) ? `阶段${stage}` : '未分类'],
-      sourceMessageId: null,
-      createdAt: now,
-    })
-  }
-
-  return inputs
-}
-
 const safeName = (value: string) =>
   value.replace(/[\\/:*?"<>|]/g, '_').replace(/\s+/g, ' ').trim().slice(0, 80) || '未命名'
 
@@ -641,6 +559,11 @@ export const collectStudyNotes = (bundle: ConnectorBundle): Array<{ path: string
     })
   })
 
+  const wrongbookText = buildWrongbookText(bundle)
+  if (wrongbookText) {
+    notes.push({ path: 'wrongbook/错题本.md', content: wrongbookText })
+  }
+
   if (mathQuestionsText(bundle)) {
     notes.push({ path: 'math/题库.md', content: mathQuestionsText(bundle) })
   }
@@ -676,6 +599,39 @@ export const collectStudyNotes = (bundle: ConnectorBundle): Array<{ path: string
   return notes
 }
 
+function buildWrongbookText(bundle: ConnectorBundle): string {
+  const entries = extractWrongbookEntries(bundle.data.wrongbook)
+  if (entries.length === 0) {
+    return ''
+  }
+  const lines = ['# KY 错题本', '']
+  entries.forEach((entry, index) => {
+    if (!isRecord(entry)) {
+      return
+    }
+    const snap = isRecord(entry.snap) ? entry.snap : entry
+    const stem = asText(snap.stem).trim()
+    if (!stem) {
+      return
+    }
+    const answer = asText(snap.answer)
+    const explain = asText(snap.explain)
+    const causes = asArray(entry.causes).map(asText).filter(Boolean)
+    lines.push(`## ${index + 1}. ${stem}`, '')
+    if (answer) {
+      lines.push(`答案：${answer}`, '')
+    }
+    if (explain) {
+      lines.push(`解析：${explain}`, '')
+    }
+    if (causes.length) {
+      lines.push(`错因：${causes.join('、')}`, '')
+    }
+    lines.push(`学科：${asText(entry.sub) === 'en' ? '英语' : '数学'}`, '')
+  })
+  return lines.length > 2 ? lines.join('\n') : ''
+}
+
 function mathQuestionsText(bundle: ConnectorBundle): string {
   const questions = extractMathQuestions(bundle.data.math)
   if (questions.length === 0) {
@@ -708,7 +664,6 @@ export const connectorSummary = (bundle: ConnectorBundle) => {
     exportedAt: bundle.exportedAt,
     modules: specs.map((id) => ({ id, count: bundleCount(bundle, id) })),
     specCount: bundle.specs.length,
-    flashcards: collectFlashcards(bundle).length,
     studyNotes: collectStudyNotes(bundle).length,
   }
 }

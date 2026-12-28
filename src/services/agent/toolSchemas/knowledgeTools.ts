@@ -3,7 +3,7 @@ import { defineTool, type AgentToolDefinition } from '../toolDefinitions.js'
 export const knowledgeTools: AgentToolDefinition[] = [
   defineTool(
     'import_ky_bundle',
-    'Import data exported by the KY learning app. Accepts either the full bundle from "导出给 VC" (all 6 specs + data) or a single module JSON exported by reader/wrongbook/math/essay/schedule/vocab. Provide a workspace path or raw JSON. With dryRun=true it only reports counts. Writes study notes into the workspace and flashcards into the local deck; duplicate fronts are skipped.',
+    'Import study notes exported by the KY learning app. Accepts either the full bundle from "导出给 VC" (all 6 specs + data) or a single module JSON exported by reader/wrongbook/math/essay/schedule/vocab. Provide a workspace path or raw JSON. With dryRun=true it only reports counts. Writes Markdown notes into workspace/imports/ky-next/ for search_study_notes; duplicates are skipped in place. SRS review stays in KY.',
     {
       path: { type: 'string', description: 'Workspace path of the exported KY connector JSON' },
       json: { type: 'string', description: 'Raw JSON text, alternative to path' },
@@ -13,7 +13,7 @@ export const knowledgeTools: AgentToolDefinition[] = [
       },
       targets: {
         type: 'string',
-        description: 'Comma-separated: flashcards,notes. Default is both.',
+        description: 'Optional legacy parameter; only notes are imported (default: notes).',
       },
     }
   ),

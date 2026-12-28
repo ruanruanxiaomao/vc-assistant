@@ -9,14 +9,10 @@ import {
   suggestOcrTitle,
   type OcrPhase,
 } from '../../services/ocr/index.js'
-import { saveFlashcard, type FlashcardInput } from '../../services/flashcards/index.js'
-import { FlashcardFormModal } from '../flashcards/FlashcardFormModal.js'
 import { OcrWrongbookModal } from './OcrWrongbookModal.js'
 import { Button } from '../base/Button.js'
 import shared from '../base/panelShared.module.css'
 import styles from './OcrPanel.module.css'
-
-const MAX_CARD_BACK_CHARS = 4000
 
 type BusyPhase = 'idle' | 'reading' | 'recognizing' | 'saving'
 
@@ -71,7 +67,6 @@ export const OcrPanel = () => {
   const [error, setError] = useState('')
   const [status, setStatus] = useState('')
   const [savedPath, setSavedPath] = useState('')
-  const [cardOpen, setCardOpen] = useState(false)
   const [kyWrongbookOpen, setKyWrongbookOpen] = useState(false)
   const busy = phase !== 'idle'
 
@@ -90,7 +85,6 @@ export const OcrPanel = () => {
     setError('')
     setStatus('')
     setSavedPath('')
-    setCardOpen(false)
     setKyWrongbookOpen(false)
     setProgress({ value: 2, label: '正在读取所选图片' })
     setPhase('reading')
@@ -158,21 +152,6 @@ export const OcrPanel = () => {
         setPhase('idle')
       }
     }
-  }
-
-  const saveGeneratedCard = async (input: FlashcardInput) => {
-    await saveFlashcard(input)
-    setCardOpen(false)
-    setError('')
-    setStatus('已加入闪卡，可在闪卡复习的今日待复习里查看。')
-  }
-
-  const cardBack = () => {
-    const value = text.trim()
-    if (value.length <= MAX_CARD_BACK_CHARS) {
-      return value
-    }
-    return `${value.slice(0, MAX_CARD_BACK_CHARS)}\n…（仅预填前 ${MAX_CARD_BACK_CHARS} 字，请按需精简）`
   }
 
   return (
@@ -290,7 +269,7 @@ export const OcrPanel = () => {
       </label>
 
       <div className={styles.footer}>
-        <p>可推送到 KY 错题本、保存为 Markdown 或存为 FSRS 闪卡，不会自动触发其他 Agent 操作。</p>
+        <p>可推送到 KY 错题本或保存为 Markdown 知识库笔记，不会自动触发其他 Agent 操作。</p>
         <div className={styles.footerActions}>
           <Button
             variant="outlined"
@@ -302,18 +281,6 @@ export const OcrPanel = () => {
             }}
           >
             发送到 KY 错题本
-          </Button>
-          <Button
-            variant="outlined"
-            disabled={busy || !text.trim()}
-            onClick={() => {
-              setError('')
-              setStatus('')
-              setSavedPath('')
-              setCardOpen(true)
-            }}
-          >
-            存为闪卡
           </Button>
           <Button
             disabled={busy || !supported || !title.trim() || !text.trim()}
@@ -331,18 +298,6 @@ export const OcrPanel = () => {
       ) : null}
       {savedPath ? <code className={styles.savedPath}>{savedPath}</code> : null}
 
-      {cardOpen ? (
-        <FlashcardFormModal
-          title="从 OCR 文本新建闪卡"
-          initialValue={{
-            front: title.trim() || 'OCR 摘录',
-            back: cardBack(),
-            tagsText: 'OCR',
-          }}
-          onClose={() => setCardOpen(false)}
-          onSave={saveGeneratedCard}
-        />
-      ) : null}
       {kyWrongbookOpen ? (
         <OcrWrongbookModal
           stem={text.trim()}

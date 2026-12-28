@@ -49,11 +49,11 @@
   align-items: center;
   gap: 12px;
   flex-shrink: 0;
-  height: 64px;
-  padding: 12px 22px 0;
+  height: 56px;
+  padding: 0 22px;
   box-sizing: border-box;
-  border-bottom: 1px solid var(--line);
-  background: var(--bg-app);
+  border-bottom: 1px solid color-mix(in srgb, var(--line) 65%, transparent);
+  background: color-mix(in srgb, var(--bg-app) 42%, transparent);
 }
 
 .title {
@@ -131,37 +131,19 @@
 }
 
 .inputContainer {
-  position: sticky;
-  bottom: 0;
+  position: relative;
   z-index: 10;
+  flex-shrink: 0;
   display: flex;
   flex-direction: column;
   align-items: center;
   box-sizing: border-box;
-  width: calc(var(--message-list-max-width) - 64px);
+  width: calc(var(--message-list-max-width) - 2 * var(--message-list-padding-horizontal));
   max-width: calc(100% - 32px);
-  margin: auto auto 0;
+  margin: 0 auto;
+  padding-top: 6px;
+  padding-bottom: env(safe-area-inset-bottom, 0px);
   background: transparent;
-}
-
-/* 消息滚入输入框前先隐入暖纸薄雾，避免被输入框拦腰硬切。 */
-.inputContainer::before {
-  position: absolute;
-  bottom: 0;
-  left: 50%;
-  z-index: -1;
-  width: 100vw;
-  height: calc(100% + 48px);
-  background: linear-gradient(
-    to top,
-    var(--bg-app) 0%,
-    var(--bg-app) 44%,
-    color-mix(in srgb, var(--bg-app) 76%, transparent) 74%,
-    transparent 100%
-  );
-  content: '';
-  pointer-events: none;
-  transform: translateX(-50%);
 }
 
 .caveat {
@@ -172,16 +154,6 @@
   text-align: center;
   color: var(--dsw-alias-label-tertiary);
   user-select: none;
-}
-
-@media not all and (min-width: 1024px) {
-  .inputContainer {
-    position: relative;
-    bottom: auto;
-    flex-shrink: 0;
-    margin: 0 auto;
-    padding-bottom: env(safe-area-inset-bottom);
-  }
 }
 
 .moreButtonWrap {

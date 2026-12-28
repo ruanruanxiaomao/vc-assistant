@@ -11,7 +11,9 @@ import {
 } from '../base/icons.js'
 import { setSearch, useSettings } from '../../services/settings.js'
 import { useIsMobile } from '../../app/viewport.js'
+import { useInputCapabilities } from '../../app/platform.js'
 import { sendMessage, useChatStore, sendQueuedNow } from '../../services/chat/store.js'
+import { stopReply } from '../../services/chat/sessionActions.js'
 import {
   addDraftFiles,
   addInlineImageDraft,
@@ -48,6 +50,7 @@ import { isTextUploadName } from '../../services/uploadExts.js'
 import { extractChatDocument, stageChatFile } from '../../services/documents/index.js'
 import { ingestDocumentsToKnowledge } from '../../services/knowledge/ingest.js'
 import { DraftAttachments } from './DraftAttachments.js'
+import { ComposerTextarea } from './ComposerTextarea.js'
 import { ContextMeter } from './ContextMeter.js'
 import { useVoiceInput } from './useVoiceInput.js'
 import { VoiceButton } from './VoiceButton.js'
@@ -98,12 +101,14 @@ const Input = ({ sessionId }: { sessionId: string | null }) => {
   )
   const importingHistory = useChatStore((state) => state.importingHistory)
   const isMobile = useIsMobile()
+  const caps = useInputCapabilities()
   const search = useSettings((state) => state.search)
   const agentMode = useSettings((state) => state.agentMode)
   const asrProvider = useSettings((state) => state.asrProvider)
   const fileInputRef = useRef<HTMLInputElement>(null)
   const imageInputRef = useRef<HTMLInputElement>(null)
   const textareaRef = useRef<HTMLTextAreaElement>(null)
+  const composerFlushRef = useRef<(() => void) | null>(null)
   const togglesRef = useRef<HTMLDivElement>(null)
   const composerRef = useRef<HTMLDivElement>(null)
   const launchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -520,6 +525,8 @@ const Input = ({ sessionId }: { sessionId: string | null }) => {
   const canSend = !importingHistory && voice.status === 'idle' && draftReady
 
   const send = () => {
+    // 确保 60ms 节流窗口内最后一个字也已提交草稿
+    composerFlushRef.current?.()
     if (useChatStore.getState().importingHistory) {
       return
     }
@@ -553,34 +560,42 @@ const Input = ({ sessionId }: { sessionId: string | null }) => {
         enqueueDraft(sessionId, draft)
       }
       setDraft(sessionId, EMPTY_DRAFT)
-      requestAnimationFrame(() => textareaRef.current?.focus({ preventScroll: true }))
+      requestAnimationFrame(() => {
+        if (caps.allowAutoFocus || document.activeElement === textareaRef.current) {
+          textareaRef.current?.focus({ preventScroll: true })
+        }
+      })
       return
     }
+    // 帧 0：只做最高优先级的业务状态提交，避免与量测、动画、键盘收起挤在同一帧
     if (!sendMessage(sessionId)) {
       return
     }
-    const anchor =
-      textareaRef.current?.closest('[data-clawd-composer="true"]') ?? textareaRef.current
-    const rect = anchor?.getBoundingClientRect()
-    if (rect) {
-      launchCourier(rect.left + rect.width / 2, rect.top + rect.height / 2)
-    }
+    stopReadAloud()
     setClawdMode('thinking')
     setLaunching(false)
-    requestAnimationFrame(() => setLaunching(true))
     if (launchTimerRef.current !== null) {
       clearTimeout(launchTimerRef.current)
     }
-    launchTimerRef.current = setTimeout(() => {
-      launchTimerRef.current = null
-      setLaunching(false)
-    }, 460)
-    stopReadAloud()
-    if (isMobile) {
-      textareaRef.current?.blur()
-    } else {
-      textareaRef.current?.focus()
-    }
+    // 帧 1：布局量测、微动效与焦点/键盘处理错帧执行
+    requestAnimationFrame(() => {
+      const anchor =
+        textareaRef.current?.closest('[data-clawd-composer="true"]') ?? textareaRef.current
+      const rect = anchor?.getBoundingClientRect()
+      if (rect) {
+        launchCourier(rect.left + rect.width / 2, rect.top + rect.height / 2)
+      }
+      setLaunching(true)
+      launchTimerRef.current = setTimeout(() => {
+        launchTimerRef.current = null
+        setLaunching(false)
+      }, 460)
+      if (!caps.allowAutoFocus) {
+        textareaRef.current?.blur()
+      } else {
+        textareaRef.current?.focus({ preventScroll: true })
+      }
+    })
   }
 
   const attachmentOptions: MenuOption[] = [
@@ -781,33 +796,29 @@ const Input = ({ sessionId }: { sessionId: string | null }) => {
           }}
         >
           <div className={styles.textareaWrapper}>
-            <textarea
-              ref={textareaRef}
+            <ComposerTextarea
+              sessionId={sessionId}
+              externalText={text}
+              textareaRef={textareaRef}
               className={clsx(styles.textarea, recording && isMobile && styles.textareaHidden)}
               placeholder={t('chatInputPlaceholderChat')}
-              rows={1}
-              // 移动端不自动聚焦，避免一打开就弹出键盘
-              autoFocus={!isMobile}
+              // 原生 App / 触控设备不自动聚焦，避免一打开就弹出键盘
+              autoFocus={caps.allowAutoFocus}
               disabled={importingHistory}
-              value={text}
-              onChange={(event) => {
-                setText(event.target.value)
-                setCaret(event.target.selectionStart ?? event.target.value.length)
+              isIosSafari={caps.isIosSafari}
+              flushRef={composerFlushRef}
+              onCommitText={(value, caret) => {
+                setText(value)
+                // 单聊无 @ 提及功能，仅群聊需要跟踪光标位置
+                if (participants.length > 0) {
+                  setCaret(caret)
+                }
                 setSlashDismissed(false)
                 setMentionDismissed(false)
               }}
-              onSelect={(event) => {
-                setCaret(event.currentTarget.selectionStart ?? event.currentTarget.value.length)
-              }}
-              onMouseDown={(event) => {
-                // 首次点击时手动聚焦，避免 Safari 把整个页面滚到输入框位置。
-                if (
-                  isMobile &&
-                  event.button === 0 &&
-                  document.activeElement !== event.currentTarget
-                ) {
-                  event.preventDefault()
-                  event.currentTarget.focus({ preventScroll: true })
+              onCaretChange={(caret) => {
+                if (participants.length > 0) {
+                  setCaret(caret)
                 }
               }}
               onKeyDown={(event) => {
@@ -951,6 +962,20 @@ const Input = ({ sessionId }: { sessionId: string | null }) => {
                   event.target.value = ''
                 }}
               />
+              {streaming && sessionId !== null ? (
+                <button
+                  type="button"
+                  className={styles.stopButton}
+                  aria-label={t('chatInputStopButtonTooltip')}
+                  title={t('chatInputStopButtonTooltip')}
+                  onClick={() => {
+                    stopReadAloud()
+                    stopReply(sessionId)
+                  }}
+                >
+                  <IconCloseFill14 />
+                </button>
+              ) : null}
               <button
                 type="button"
                 className={clsx(styles.sendButton, !canSend && styles.disabled)}

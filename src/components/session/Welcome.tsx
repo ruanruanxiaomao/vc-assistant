@@ -1,15 +1,9 @@
-import { useEffect, useMemo, useState, useSyncExternalStore } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { useIsMobile } from '../../app/viewport.js'
 import { useTranslate, type TranslationKey } from '../../i18n/index.js'
 import { useSettings } from '../../services/settings.js'
-import {
-  getDueFlashcards,
-  getFlashcardsServerSnapshot,
-  getFlashcardsSnapshot,
-  subscribeFlashcards,
-} from '../../services/flashcards/index.js'
 import { CompanionChatInput } from '../chatInput/CompanionChatInput.js'
-import { IconCardsOutline16, IconPhoneFill16, IconPlayMediaOutline16 } from '../base/icons.js'
+import { IconMicOutline16, IconPhoneFill16, IconScanOutline16 } from '../base/icons.js'
 import { openFeatureCenter } from '../features/featureCenterState.js'
 import { startVoiceCall } from '../voiceCall/VoiceCallButton.js'
 import { ModelSelector } from '../chatInput/ModelSelector.js'
@@ -74,15 +68,6 @@ export const Welcome = () => {
   const isMobile = useIsMobile()
   const locale = useSettings((state) => state.locale)
   const now = useCurrentTime()
-  const flashcards = useSyncExternalStore(
-    subscribeFlashcards,
-    getFlashcardsSnapshot,
-    getFlashcardsServerSnapshot
-  )
-  const dueCount = useMemo(
-    () => getDueFlashcards(flashcards.cards, now).length,
-    [flashcards.cards, now]
-  )
   const period = dayPeriodOf(now.getHours())
   const dateLine = useMemo(() => {
     const format = (options: Intl.DateTimeFormatOptions) =>
@@ -109,7 +94,15 @@ export const Welcome = () => {
           </div>
         </div>
       ) : null}
-      <div className={styles.welcome} data-period={period}>
+      <div
+        className={styles.welcome}
+        data-period={period}
+        onFocusCapture={(event) => {
+          if (event.target instanceof HTMLTextAreaElement) {
+            event.target.scrollIntoView({ block: 'nearest' })
+          }
+        }}
+      >
         <div className={styles.hero}>
           <div className={styles.eyebrow}>{dateLine}</div>
           <div className={styles.greeting}>{t(GREETING_KEY[period])}</div>
@@ -136,32 +129,27 @@ export const Welcome = () => {
           <button
             type="button"
             className={styles.sceneCard}
-            data-due={dueCount > 0 ? 'true' : undefined}
-            onClick={() => openFeatureCenter('flashcards')}
+            onClick={() => openFeatureCenter('ocr')}
           >
             <span className={styles.sceneIcon}>
-              <IconCardsOutline16 />
+              <IconScanOutline16 />
             </span>
             <span className={styles.sceneText}>
-              <strong>{t('welcomeSceneFlashcards')}</strong>
-              <small>
-                {dueCount > 0
-                  ? t('welcomeDueCards', { count: dueCount })
-                  : t('welcomeDueCardsEmpty')}
-              </small>
+              <strong>{t('welcomeSceneOcr')}</strong>
+              <small>{t('welcomeSceneOcrHint')}</small>
             </span>
           </button>
           <button
             type="button"
             className={styles.sceneCard}
-            onClick={() => openFeatureCenter('meeting')}
+            onClick={() => openFeatureCenter('audio')}
           >
             <span className={styles.sceneIcon}>
-              <IconPlayMediaOutline16 />
+              <IconMicOutline16 />
             </span>
             <span className={styles.sceneText}>
-              <strong>{t('welcomeSceneMeeting')}</strong>
-              <small>{t('welcomeSceneMeetingHint')}</small>
+              <strong>{t('welcomeSceneAudio')}</strong>
+              <small>{t('welcomeSceneAudioHint')}</small>
             </span>
           </button>
         </div>

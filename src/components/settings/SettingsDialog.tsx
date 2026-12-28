@@ -665,10 +665,10 @@ const FullSnapshotBackup = ({ disabled }: { disabled: boolean }) => {
     null
   )
   const [exportDesc, setExportDesc] = useState(
-    '包含会话、长期记忆、项目、闪卡、备考计划、自定义技能与非敏感设置（不含 API Key 与附件原件）'
+    '包含会话、长期记忆、项目、自定义技能与非敏感设置（不含 API Key 与附件原件；兼容旧版备份）'
   )
   const [importDesc, setImportDesc] = useState(
-    '覆盖本地会话、记忆、闪卡与计划；保留本机 API Key/Token 与已有附件原件，恢复前自动备份'
+    '覆盖本地会话、记忆与项目；保留本机 API Key/Token 与已有附件原件，恢复前自动备份'
   )
   const [canUndo, setCanUndo] = useState(false)
 
@@ -709,7 +709,7 @@ const FullSnapshotBackup = ({ disabled }: { disabled: boolean }) => {
     try {
       const snapshot = await readFullSnapshotFile(file)
       setPending({ snapshot, fileName: file.name || 'vc-backup-v1.json' })
-      setImportDesc('覆盖本地会话、记忆、闪卡与计划；保留本机 API Key/Token 与已有附件原件，恢复前自动备份')
+      setImportDesc('覆盖本地会话、记忆与项目；保留本机 API Key/Token 与已有附件原件，恢复前自动备份')
     } catch (error) {
       setImportDesc(`备份文件校验未通过（未修改任何数据）：${error instanceof Error ? error.message : String(error)}`)
     }
@@ -869,11 +869,10 @@ const FullSnapshotBackup = ({ disabled }: { disabled: boolean }) => {
             <div>导出时间：{new Date(summary.exportedAt).toLocaleString('zh-CN')}</div>
             <div>
               内容：{summary.sessionCount} 个会话（{summary.messageCount} 条消息）、{summary.memoryCount}{' '}
-              条长期记忆、{summary.projectCount} 个项目、{summary.flashcardCount} 张闪卡、
-              {summary.planCount} 份备考计划、{summary.customSkillCount} 个自定义技能。
+              条长期记忆、{summary.projectCount} 个项目、{summary.customSkillCount} 个自定义技能。
             </div>
             <div>
-              恢复会替换本地现有会话、项目、长期记忆、闪卡与备考计划，并应用快照中的非敏感设置与自定义技能。本机已保存的
+              恢复会替换本地现有会话、项目与长期记忆，并应用快照中的非敏感设置与自定义技能。本机已保存的
               API Key / Token 与图片附件原件不会被清除。恢复前会自动保存一份本地预备份，可在恢复后点击「撤销上次恢复」还原。
             </div>
           </div>

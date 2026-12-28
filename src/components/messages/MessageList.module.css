@@ -1,13 +1,10 @@
 .container {
+  position: relative;
   flex: 1;
   min-height: 0;
   display: flex;
   flex-direction: column;
-  overflow-x: hidden;
-  overflow-y: auto;
-  scrollbar-gutter: stable both-edges;
-  scrollbar-color: var(--scroll-color) transparent;
-  scrollbar-width: none;
+  overflow: hidden;
 }
 
 /* 选中回答后浮出的深墨书签：暖白字、铜色引号，落定前有轻微上浮。 */
@@ -62,30 +59,88 @@
   display: none;
 }
 
-.scroll {
-  display: contents;
+.scrollWrap {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
 }
 
-@media not all and (min-width: 1024px) {
-  .container {
-    overflow: hidden;
-    scrollbar-gutter: auto;
-  }
-
-  .scroll {
-    display: flex;
-    flex: 1;
-    flex-direction: column;
-    min-height: 0;
-    overflow-y: auto;
-    overscroll-behavior-y: contain;
-    scrollbar-color: var(--scroll-color) transparent;
-  }
+/* 全端统一单一滚动层，避免横竖屏跨越 1024px 时切换滚动容器 */
+.scroll {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-gutter: stable both-edges;
+  scrollbar-color: var(--scroll-color) transparent;
+  scrollbar-width: none;
+  /* 纯透明通道淡出，绝不向氛围渐变底纹涂实色 */
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 18px), transparent 100%);
+  -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 18px), transparent 100%);
 }
 
 .column {
   width: calc(var(--message-list-max-width) - 2 * var(--message-list-padding-horizontal));
-  max-width: calc(100% - 40px);
+  max-width: calc(100% - 32px);
   margin: 0 auto;
   padding-bottom: 24px;
+}
+
+/* 向上翻阅历史时出现的「回到底部」悬浮按钮，紧贴输入区上方居中 */
+.scrollBottomFab {
+  position: absolute;
+  bottom: 12px;
+  left: 50%;
+  z-index: 12;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 1px solid var(--border-hairline);
+  border-radius: 50%;
+  background: var(--bg-elevated);
+  color: var(--accent);
+  box-shadow: var(--shadow-lift);
+  cursor: pointer;
+  transform: translateX(-50%);
+  animation: scroll-fab-in 0.2s var(--ease-editorial, cubic-bezier(0.22, 1, 0.36, 1)) both;
+}
+
+.streamingDot {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+  animation: streaming-dot-pulse 1.2s ease-in-out infinite;
+}
+
+@keyframes scroll-fab-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, 6px);
+  }
+}
+
+@keyframes streaming-dot-pulse {
+  50% {
+    opacity: 0.35;
+    transform: scale(0.75);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .scrollBottomFab,
+  .streamingDot {
+    animation: none;
+  }
 }

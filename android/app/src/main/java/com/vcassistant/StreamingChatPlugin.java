@@ -98,10 +98,25 @@ public class StreamingChatPlugin extends Plugin {
                 new InputStreamReader(connection.getInputStream(), StandardCharsets.UTF_8)
             )) {
                 char[] buffer = new char[4096];
+                StringBuilder pending = new StringBuilder(2048);
+                long lastEmitNs = System.nanoTime();
+                final long FLUSH_INTERVAL_NS = 24_000_000L; // 24ms (~40fps 上限)
+                final int FLUSH_CHARS = 2048;
                 int count;
                 while ((count = reader.read(buffer)) != -1) {
+                    pending.append(buffer, 0, count);
+                    long now = System.nanoTime();
+                    if (pending.length() >= FLUSH_CHARS || (now - lastEmitNs) >= FLUSH_INTERVAL_NS) {
+                        JSObject chunk = new JSObject();
+                        chunk.put("chunk", pending.toString());
+                        emit("chunk", callId, chunk);
+                        pending.setLength(0);
+                        lastEmitNs = now;
+                    }
+                }
+                if (pending.length() > 0) {
                     JSObject chunk = new JSObject();
-                    chunk.put("chunk", new String(buffer, 0, count));
+                    chunk.put("chunk", pending.toString());
                     emit("chunk", callId, chunk);
                 }
             }

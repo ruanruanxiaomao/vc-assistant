@@ -1,11 +1,6 @@
 import { Capacitor } from '@capacitor/core'
 import { normalizeWorkspacePath } from '../../workspacePath.js'
-import {
-  collectFlashcards,
-  collectStudyNotes,
-  connectorSummary,
-  parseKyImport,
-} from '../../connectors/kyNext.js'
+import { collectStudyNotes, connectorSummary, parseKyImport } from '../../connectors/kyNext.js'
 import {
   deliverWorkspaceFileToKy,
   KY_DELIVERABLE_EXT_RE,
@@ -18,7 +13,6 @@ import {
   normalizeKyReaderPayload,
   type KyTargetModule,
 } from '../../bridge/kyDeliveryProtocol.js'
-import { getFlashcardsSnapshot, saveFlashcards } from '../../flashcards/store.js'
 import { useKyDeliveryStore } from '../../bridge/kyDeliveryStore.js'
 import { AgentTools } from '../agentToolsPlugin.js'
 import { readUrl } from '../pageReader.js'
@@ -62,24 +56,14 @@ export const runKyTools = async (execution: ToolExecution): Promise<string | und
       const bundle = parsedBundle.bundle
       const summary = connectorSummary(bundle)
       const dryRun = args.dryRun === 'true'
-      const targets = (args.targets.trim() || 'flashcards,notes')
+      // 旧调用可能传 targets='flashcards,notes' 或 'flashcards'；宽容忽略 flashcards
+      const rawTargets = (args.targets.trim() || 'notes')
         .split(',')
         .map((item) => item.trim())
         .filter(Boolean)
-      const imported = { notes: 0, notesSkipped: 0, flashcards: 0, skipped: 0 }
-      const notes = targets.includes('notes') ? collectStudyNotes(bundle) : []
-      const existingFronts = new Set(getFlashcardsSnapshot().cards.map((card) => card.front.trim()))
-      const cards = targets.includes('flashcards')
-        ? collectFlashcards(bundle).filter((card) => {
-            const front = card.front.trim()
-            if (!front || existingFronts.has(front)) {
-              imported.skipped += 1
-              return false
-            }
-            existingFronts.add(front)
-            return true
-          })
-        : []
+      const legacyFlashcards = rawTargets.includes('flashcards')
+      const imported = { notes: 0, notesSkipped: 0 }
+      const notes = rawTargets.includes('notes') ? collectStudyNotes(bundle) : []
 
       if (!dryRun) {
         if (notes.length > 0) {
@@ -127,26 +111,15 @@ export const runKyTools = async (execution: ToolExecution): Promise<string | und
             }
           }
         }
-        if (cards.length > 0) {
-          if (context.approveChange) {
-            const preview = cards
-              .slice(0, 8)
-              .map((card) => `- ${card.front.slice(0, 80)}`)
-              .join('\n')
-            const approved = await context.approveChange({
-              path: '闪卡库',
-              kind: 'create',
-              diff: `从 KY 连接器新增 ${cards.length} 张闪卡：\n${preview}${cards.length > 8 ? '\n…' : ''}`,
-            })
-            if (!approved) {
-              throw new Error('用户拒绝导入闪卡，未写入任何数据')
-            }
-          }
-          await saveFlashcards(cards)
-          imported.flashcards = cards.length
-        }
       }
-      return JSON.stringify({ ...summary, dryRun, imported })
+      return JSON.stringify({
+        ...summary,
+        dryRun,
+        imported,
+        ...(legacyFlashcards
+          ? { note: '闪卡功能已收敛至 KY 学习台（词库/错题本），VC 仅导入学习资料至知识库' }
+          : {}),
+      })
     }
     case 'send_file_to_ky': {
       if (!Capacitor.isNativePlatform()) {

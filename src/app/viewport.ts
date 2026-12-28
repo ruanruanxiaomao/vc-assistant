@@ -1,6 +1,7 @@
-import { useEffect, useLayoutEffect, useRef, useSyncExternalStore } from 'react'
+import { useLayoutEffect, useRef, useSyncExternalStore } from 'react'
+import { detectCapabilities } from './platform.js'
 
-/** 窄于 1024px 按移动端布局，覆盖手机横屏和小尺寸平板 */
+/** 窄于 1024px 仅决定 UI 排版（抽屉 vs 常驻），不再代表键盘/触控能力 */
 const query = window.matchMedia('not all and (min-width: 1024px)')
 
 const subscribe = (onChange: () => void) => {
@@ -10,45 +11,14 @@ const subscribe = (onChange: () => void) => {
 
 export const useIsMobile = () => useSyncExternalStore(subscribe, () => query.matches)
 
-const preventPageScroll = (event: TouchEvent) => {
-  if (event.touches.length !== 1) {
-    return
-  }
-  for (
-    let element = event.target instanceof Element ? event.target : null;
-    element && element !== document.body;
-    element = element.parentElement
-  ) {
-    const style = getComputedStyle(element)
-    const scrollsY =
-      /auto|scroll/.test(style.overflowY) && element.scrollHeight > element.clientHeight
-    const scrollsX =
-      /auto|scroll/.test(style.overflowX) && element.scrollWidth > element.clientWidth
-    if (scrollsY || scrollsX) {
-      return
-    }
-  }
-  event.preventDefault()
-}
-
-/** 阻止移动端整页滚动，保留内部可滚动区域的滚动和双指缩放。 */
-export const usePreventPageScroll = (enabled: boolean) => {
-  useEffect(() => {
-    if (!enabled) {
-      return
-    }
-    document.addEventListener('touchmove', preventPageScroll, { passive: false })
-    return () => document.removeEventListener('touchmove', preventPageScroll)
-  }, [enabled])
-}
-
-/** 移动端页面跟随视觉视口，键盘弹出后顶栏和输入框仍留在可见区域。 */
+/** 仅非原生移动 Web 浏览器使用 visualViewport 兜底；Android 原生端由系统 adjustResize 负责。 */
 export const useMobileViewport = (enabled: boolean) => {
   const frameRef = useRef<HTMLDivElement>(null)
 
   useLayoutEffect(() => {
     const frame = frameRef.current
-    if (!enabled || !frame) {
+    const caps = detectCapabilities()
+    if (!enabled || !frame || caps.isNativeAndroid) {
       return
     }
     const viewport = window.visualViewport
@@ -78,30 +48,19 @@ export const useMobileViewport = (enabled: boolean) => {
       cancelAnimationFrame(animationFrame)
       animationFrame = requestAnimationFrame(update)
     }
-    const schedule = () => {
-      // 先同步跟上键盘动画，下一帧再校准 Safari 延迟更新的视口读数。
-      update()
-      scheduleFrame()
-    }
-    const onFocusIn = () => {
-      if (document.activeElement?.matches(inputSelector)) {
-        schedule()
-      }
-    }
 
     update()
-    viewport?.addEventListener('resize', schedule)
-    viewport?.addEventListener('scroll', schedule)
-    window.addEventListener('resize', schedule)
-    document.addEventListener('focusin', onFocusIn)
-    // 等点击和焦点切换完成，避免按钮移动、或切换输入框时短暂恢复全高。
+    viewport?.addEventListener('resize', scheduleFrame)
+    viewport?.addEventListener('scroll', scheduleFrame)
+    window.addEventListener('resize', scheduleFrame)
+    document.addEventListener('focusin', scheduleFrame)
     document.addEventListener('focusout', scheduleFrame)
     return () => {
       cancelAnimationFrame(animationFrame)
-      viewport?.removeEventListener('resize', schedule)
-      viewport?.removeEventListener('scroll', schedule)
-      window.removeEventListener('resize', schedule)
-      document.removeEventListener('focusin', onFocusIn)
+      viewport?.removeEventListener('resize', scheduleFrame)
+      viewport?.removeEventListener('scroll', scheduleFrame)
+      window.removeEventListener('resize', scheduleFrame)
+      document.removeEventListener('focusin', scheduleFrame)
       document.removeEventListener('focusout', scheduleFrame)
       reset()
     }
