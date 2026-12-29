@@ -297,6 +297,45 @@ const write = (key: string, value: string | null) => {
   }
 }
 
+const pendingWrites = new Map<string, string | null>()
+let flushTimer: ReturnType<typeof setTimeout> | null = null
+
+/** 立即落盘排队中的高频偏好写入；页面隐藏或恢复快照前调用，避免丢失或覆盖。 */
+const flushPendingWrites = () => {
+  if (flushTimer !== null) {
+    clearTimeout(flushTimer)
+    flushTimer = null
+  }
+  if (pendingWrites.size === 0) {
+    return
+  }
+  for (const [key, value] of pendingWrites) {
+    write(key, value)
+  }
+  pendingWrites.clear()
+}
+
+/** 高频开关先更新内存态并合并写盘，让按钮点击的首帧不被同步序列化阻塞。 */
+const queueWrite = (key: string, value: string | null) => {
+  pendingWrites.set(key, value)
+  if (flushTimer !== null) {
+    return
+  }
+  flushTimer = setTimeout(() => {
+    flushTimer = null
+    flushPendingWrites()
+  }, 80)
+}
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('pagehide', flushPendingWrites)
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') {
+      flushPendingWrites()
+    }
+  })
+}
+
 /** 位置选择模式跟随浏览器语言，与应用内选择的界面语言无关。 */
 export const isChineseBrowser = (): boolean =>
   (typeof navigator === 'undefined' ? 'zh' : navigator.language).toLowerCase().startsWith('zh')
@@ -723,6 +762,14 @@ const makeSetter =
     useSettings.setState({ [field]: value } as unknown as Partial<Settings>)
   }
 
+/** 高频切换类偏好：先同步更新内存态，写盘合并到短防抖窗口内。 */
+const makeDeferredSetter =
+  <K extends keyof Settings>(storageKey: string, field: K) =>
+  (value: Settings[K]) => {
+    queueWrite(storageKey, String(value))
+    useSettings.setState({ [field]: value } as unknown as Partial<Settings>)
+  }
+
 export const setLocale = makeSetter(KEYS.locale, 'locale')
 
 export const setLocation = (value: UserLocation | null) => {
@@ -871,7 +918,7 @@ export const setTtsSpeed = (ttsSpeed: number) => {
   useSettings.setState({ ttsSpeed: speed })
 }
 
-export const setAutoReadAloud = makeSetter(KEYS.autoReadAloud, 'autoReadAloud')
+export const setAutoReadAloud = makeDeferredSetter(KEYS.autoReadAloud, 'autoReadAloud')
 
 const saveProfiles = (modelProfiles: ModelProfile[]) =>
   write(KEYS.modelProfiles, serializeProfiles(modelProfiles))
@@ -1039,7 +1086,7 @@ export const setTtsBaseUrl = makeSetter(KEYS.ttsBaseUrl, 'ttsBaseUrl')
 
 export const setTtsModel = makeSetter(KEYS.ttsModel, 'ttsModel')
 
-export const setThinkingLevel = makeSetter(KEYS.thinking, 'thinkingLevel')
+export const setThinkingLevel = makeDeferredSetter(KEYS.thinking, 'thinkingLevel')
 
 export const thinkingLevelPrompt = (level: ThinkingLevel) => {
   switch (level) {
@@ -1054,11 +1101,11 @@ export const thinkingLevelPrompt = (level: ThinkingLevel) => {
   }
 }
 
-export const setSearch = makeSetter(KEYS.search, 'search')
+export const setSearch = makeDeferredSetter(KEYS.search, 'search')
 
 export const setExpertMode = makeSetter(KEYS.expertMode, 'expertMode')
 
-export const setSiderCollapsed = makeSetter(KEYS.siderCollapsed, 'siderCollapsed')
+export const setSiderCollapsed = makeDeferredSetter(KEYS.siderCollapsed, 'siderCollapsed')
 export const setMcpServers = (value: McpServerConfig[]) => {
   write(KEYS.mcpServers, serializeMcpServers(value))
   useSettings.setState({ mcpServers: value })
@@ -1077,6 +1124,7 @@ export const setMcpModel = makeSetter(KEYS.mcpModel, 'mcpModel', (value) =>
  * localStorage 写入失败时回滚已写项并抛错，避免只恢复一半设置。
  */
 export const saveRestoredSettings = (next: Settings): void => {
+  flushPendingWrites()
   const entries: Array<[string, string | null]> = [
     [KEYS.modelProfiles, serializeProfiles(next.modelProfiles)],
     [KEYS.activeModelId, next.activeModelId],

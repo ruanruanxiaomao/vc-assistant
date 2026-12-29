@@ -91,6 +91,16 @@
   padding-bottom: 24px;
 }
 
+/* 已定稿的历史消息离屏跳过布局与绘制；最后一条（含流式输出）不启用以免高度抖动。 */
+.settledMessage {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 180px;
+}
+
+.entering {
+  animation: msg-enter 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
 /* 向上翻阅历史时出现的「回到底部」悬浮按钮，紧贴输入区上方居中 */
 .scrollBottomFab {
   position: absolute;
@@ -140,7 +150,8 @@
 
 @media (prefers-reduced-motion: reduce) {
   .scrollBottomFab,
-  .streamingDot {
+  .streamingDot,
+  .entering {
     animation: none;
   }
 }

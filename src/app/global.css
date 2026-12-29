@@ -208,15 +208,6 @@ body.dark {
   }
 }
 
-body.change-theme *,
-body.change-theme *::before,
-body.change-theme *::after {
-  transition:
-    background-color 300ms ease,
-    color 300ms ease,
-    border-color 300ms ease !important;
-}
-
 /* Day/night switch: a warm ink wash expands from the last tap when View Transitions is available. */
 ::view-transition-old(root),
 ::view-transition-new(root) {
@@ -230,7 +221,7 @@ body.change-theme *::after {
 
 ::view-transition-new(root) {
   z-index: 2;
-  animation: theme-ink-wash 480ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: theme-ink-wash 260ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 @keyframes theme-ink-wash {
@@ -252,8 +243,16 @@ body.change-theme *::after {
 /* Glass surfaces degrade to solid, high-contrast surfaces when the OS asks for it. */
 html[data-platform='android'] {
   --glass-blur: 0px;
-  --glass-surface-input: color-mix(in srgb, var(--bg-elevated) 96%, transparent);
-  --glass-surface-strong: color-mix(in srgb, var(--bg-elevated) 98%, transparent);
+  --glass-surface: var(--dsw-alias-bg-layer-2, var(--bg-surface));
+  --glass-surface-input: color-mix(in srgb, var(--bg-elevated) 98%, transparent);
+  --glass-surface-strong: var(--bg-elevated);
+}
+
+/* Android WebView 仍会对 blur(0px) 执行离屏合成，必须直接关闭滤镜。 */
+html[data-platform='android'] *,
+html[data-platform='android'] *::before,
+html[data-platform='android'] *::after {
+  backdrop-filter: none !important;
 }
 
 /* Glass surfaces degrade to solid, high-contrast surfaces when transparency is reduced. */
@@ -281,14 +280,15 @@ html[data-platform='android'] {
   }
 }
 
-/* Every plain <button> gets the same tactile feedback and focus language. */
-:where(button) {
+/* Every plain <button> gets the same focus language and touch handling. */
+:where(button, [role='button']) {
   -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
 }
 
 :where(button:not(:disabled)):active {
-  transform: translateY(1px) scale(0.975);
-  transition-duration: 0.07s !important;
+  opacity: 0.88;
+  transition-duration: 0.06s;
 }
 
 :where(button):focus-visible {

@@ -1,5 +1,5 @@
 import clsx from 'clsx'
-import { useEffect, useMemo, useState } from 'react'
+import { memo, useEffect, useMemo, useState } from 'react'
 import { useTranslate } from '../../i18n/index.js'
 import {
   IconAppsOutline16,
@@ -47,7 +47,7 @@ import { pauseBrowserOverlay } from '../../services/web/browserPane.js'
 import styles from './Sider.module.css'
 
 /** 展开的侧边栏：名称与收起按钮、开启新对话、按时间分组的会话列表、底部设置；移动端放在抽屉里，收起按钮关闭抽屉 */
-export const Sider = ({ mobile = false }: { mobile?: boolean }) => {
+export const Sider = memo(function Sider({ mobile = false }: { mobile?: boolean }) {
   const t = useTranslate()
   const sessions = useChatStore((state) => state.sessions)
   const activeId = useChatStore((state) => state.activeId)
@@ -99,38 +99,41 @@ export const Sider = ({ mobile = false }: { mobile?: boolean }) => {
     }
   }, [])
 
-  const newChatOptions: MenuOption[] = [
-    {
-      key: 'temporary',
-      label: t('temporaryChat'),
-      icon: <IconGhostOutline16 />,
-      onSelect: () => {
-        closeAppPage()
-        startTemporaryChat()
-        closeMobileSider()
+  const newChatOptions = useMemo<MenuOption[]>(
+    () => [
+      {
+        key: 'temporary',
+        label: t('temporaryChat'),
+        icon: <IconGhostOutline16 />,
+        onSelect: () => {
+          closeAppPage()
+          startTemporaryChat()
+          closeMobileSider()
+        },
       },
-    },
-    {
-      key: 'group',
-      label: t('newGroupChat'),
-      icon: <IconUsersOutline16 />,
-      onSelect: () => {
-        closeAppPage()
-        openGroupSettings({ kind: 'create' })
-        closeMobileSider()
+      {
+        key: 'group',
+        label: t('newGroupChat'),
+        icon: <IconUsersOutline16 />,
+        onSelect: () => {
+          closeAppPage()
+          openGroupSettings({ kind: 'create' })
+          closeMobileSider()
+        },
       },
-    },
-    {
-      key: 'tasks',
-      label: `${t('scheduledTasks')}${taskCount > 0 ? ` · ${taskCount}` : ''}`,
-      icon: <IconClockOutline16 />,
-      onSelect: () => {
-        closeAppPage()
-        openWorkspace('tasks')
-        closeMobileSider()
+      {
+        key: 'tasks',
+        label: `${t('scheduledTasks')}${taskCount > 0 ? ` · ${taskCount}` : ''}`,
+        icon: <IconClockOutline16 />,
+        onSelect: () => {
+          closeAppPage()
+          openWorkspace('tasks')
+          closeMobileSider()
+        },
       },
-    },
-  ]
+    ],
+    [t, taskCount]
+  )
 
   return (
     <div className={clsx(styles.sider, mobile && styles.mobile)}>
@@ -369,7 +372,7 @@ export const Sider = ({ mobile = false }: { mobile?: boolean }) => {
       ) : null}
     </div>
   )
-}
+})
 
 /** 移动端抽屉：浮在页面上方，点空白区域关闭。 */
 export const MobileSider = () => {

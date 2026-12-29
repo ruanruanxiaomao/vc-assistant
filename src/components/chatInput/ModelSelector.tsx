@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useCallback, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import clsx from 'clsx'
 import {
@@ -16,6 +16,7 @@ import {
   useSettings,
 } from '../../services/settings.js'
 import { resolveMcpModelAvailability } from '../../services/mcp/model.js'
+import { useDismiss } from '../base/anchored.js'
 import styles from './ModelSelector.module.css'
 
 export const ModelSelector = ({ compact = false }: { compact?: boolean } = {}) => {
@@ -77,32 +78,7 @@ export const ModelSelector = ({ compact = false }: { compact?: boolean } = {}) =
     }
   }, [open, updatePosition])
 
-  useEffect(() => {
-    if (!open) {
-      return
-    }
-    const onPointerDown = (event: MouseEvent) => {
-      const target = event.target
-      if (!(target instanceof Node)) {
-        return
-      }
-      if (triggerRef.current?.contains(target) || menuRef.current?.contains(target)) {
-        return
-      }
-      setOpen(false)
-    }
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        setOpen(false)
-      }
-    }
-    document.addEventListener('mousedown', onPointerDown)
-    document.addEventListener('keydown', onKeyDown)
-    return () => {
-      document.removeEventListener('mousedown', onPointerDown)
-      document.removeEventListener('keydown', onKeyDown)
-    }
-  }, [open])
+  useDismiss(open, [triggerRef, menuRef], () => setOpen(false))
 
   if (!active) {
     return null

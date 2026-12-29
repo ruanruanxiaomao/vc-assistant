@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useIsMobile } from '../../app/viewport.js'
 import { useTranslate } from '../../i18n/index.js'
-import type { Session } from '../../services/chat/types.js'
+import { useChatStore } from '../../services/chat/store.js'
 import { CompanionChatInput } from '../chatInput/CompanionChatInput.js'
 import { ModelSelector } from '../chatInput/ModelSelector.js'
 import { SkillButton } from '../chatInput/SkillButton.js'
@@ -73,7 +73,10 @@ const SessionMoreMenu = ({ sessionId }: { sessionId: string }) => {
         <div
           ref={floatingRef}
           className={clsx(menuStyles.menu, styles.moreMenu)}
-          style={{ ...(position ?? undefined), display: open ? undefined : 'none' }}
+          style={{
+            ...(position ?? { top: 0, left: 0, visibility: 'hidden' as const }),
+            display: open ? undefined : 'none',
+          }}
           role="menu"
           aria-label="会话设置与工具"
           aria-hidden={!open}
@@ -95,17 +98,20 @@ const SessionMoreMenu = ({ sessionId }: { sessionId: string }) => {
 }
 
 export const SessionView = ({
-  session,
+  sessionId,
   streaming,
   siderCollapsed,
 }: {
-  session: Session
+  sessionId: string
   streaming: boolean
   siderCollapsed: boolean
 }) => {
   const t = useTranslate()
   const isMobile = useIsMobile()
   const browserPaneExpanded = useBrowserPaneUi((state) => state.open && !state.collapsed)
+  const rawTitle = useChatStore((state) => state.sessionCache[sessionId]?.title ?? '')
+  const ephemeral = useChatStore((state) => state.sessionCache[sessionId]?.ephemeral === true)
+  const group = useChatStore((state) => state.sessionCache[sessionId]?.group)
   const [narrowHeader, setNarrowHeader] = useState(
     () => window.matchMedia('(max-width: 1280px)').matches
   )
@@ -115,54 +121,54 @@ export const SessionView = ({
     query.addEventListener('change', onChange)
     return () => query.removeEventListener('change', onChange)
   }, [])
-  const title = session.title || (session.ephemeral ? t('temporaryChat') : t('untitledChat'))
+  const title = rawTitle || (ephemeral ? t('temporaryChat') : t('untitledChat'))
   // 浏览器展开或窗口变窄时顶栏只留图标，避免标题被 7 个文字控件挤没。
   const compactHeader = browserPaneExpanded || narrowHeader
   return (
-    <div className={clsx(styles.view, session.group && styles.groupView)}>
+    <div className={clsx(styles.view, group && styles.groupView)}>
       {isMobile ? (
-        <MobileHeader sessionId={session.id} />
+        <MobileHeader sessionId={sessionId} />
       ) : (
         <div className={styles.header}>
           <div className={clsx(styles.title, siderCollapsed && styles.withCollapsedSider)}>
             {title}
           </div>
           <div className={styles.headerActions}>
-            <BrowserPaneToggle compact={compactHeader} sessionId={session.id} />
-            <SessionWorkspaceButton compact={compactHeader} sessionId={session.id} />
+            <BrowserPaneToggle compact={compactHeader} sessionId={sessionId} />
+            <SessionWorkspaceButton compact={compactHeader} sessionId={sessionId} />
             <ModelSelector compact />
             <VoiceCallButton label={!compactHeader} size="m" />
-            <SessionMoreMenu sessionId={session.id} />
+            <SessionMoreMenu sessionId={sessionId} />
           </div>
         </div>
       )}
-      {session.ephemeral ? (
+      {ephemeral ? (
         <div className={styles.groupBar}>
           <span className={styles.groupBadge}>{t('temporaryChat')}</span>
           <span className={styles.groupInfo}>{t('temporaryChatHint')}</span>
         </div>
-      ) : session.group ? (
+      ) : group ? (
         <div className={styles.groupBar}>
           <span className={styles.groupBadge}>群聊</span>
           <span className={styles.groupInfo}>
-            {session.group.participants.length} 位成员 · 轮流发言
+            {group.participants.length} 位成员 · 轮流发言
           </span>
           <Button
             variant="outlined"
             size="s"
-            onClick={() => openGroupSettings({ kind: 'edit', sessionId: session.id })}
+            onClick={() => openGroupSettings({ kind: 'edit', sessionId })}
           >
             群聊设置
           </Button>
         </div>
       ) : null}
-      <TodoPanel session={session} />
+      <TodoPanel sessionId={sessionId} />
       <MessageList
-        session={session}
+        sessionId={sessionId}
         streaming={streaming}
         footer={
           <div className={styles.inputContainer}>
-            <CompanionChatInput sessionId={session.id} />
+            <CompanionChatInput sessionId={sessionId} />
             <div className={styles.caveat}>{t('contentCaveat')}</div>
           </div>
         }

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { createPortal } from 'react-dom'
 import clsx from 'clsx'
 import { useTranslate, type TranslationKey } from '../../i18n/index.js'
@@ -6,6 +6,8 @@ import {
   setExpertMode,
   setThinkingLevel,
   useSettings,
+  type ApiProtocol,
+  type ReasoningMode,
   type ThinkingLevel,
 } from '../../services/settings.js'
 import { resolveReasoning, type ReasoningResolution } from '../../services/api/reasoning.js'
@@ -20,6 +22,51 @@ const levels: { value: ThinkingLevel; label: TranslationKey; description: Transl
   { value: 'medium', label: 'thinkingMedium', description: 'thinkingMediumDesc' },
   { value: 'high', label: 'thinkingHigh', description: 'thinkingHighDesc' },
 ]
+
+type ResolutionMap = Partial<Record<ThinkingLevel, ReasoningResolution>>
+
+type ResolutionInputs = {
+  model: string
+  baseUrl: string
+  apiProtocol: ApiProtocol
+  mode: ReasoningMode
+}
+
+const resolutionCache = new Map<string, ResolutionMap>()
+const pendingResolutions = new Map<string, Promise<ResolutionMap>>()
+
+const resolutionKey = (inputs: ResolutionInputs) =>
+  `${inputs.apiProtocol}|${inputs.baseUrl}|${inputs.model}|${inputs.mode ?? ''}`
+
+const loadResolutions = (inputs: ResolutionInputs): Promise<ResolutionMap> => {
+  const key = resolutionKey(inputs)
+  const cached = resolutionCache.get(key)
+  if (cached) {
+    return Promise.resolve(cached)
+  }
+  const pending = pendingResolutions.get(key)
+  if (pending) {
+    return pending
+  }
+  const promise = Promise.all(
+    levels.map(async (item) => {
+      const resolution = await resolveReasoning({ ...inputs, level: item.value })
+      return [item.value, resolution] as const
+    })
+  )
+    .then((entries) => {
+      const result = Object.fromEntries(entries) as ResolutionMap
+      resolutionCache.set(key, result)
+      pendingResolutions.delete(key)
+      return result
+    })
+    .catch((error: unknown) => {
+      pendingResolutions.delete(key)
+      throw error
+    })
+  pendingResolutions.set(key, promise)
+  return promise
+}
 
 const reasoningHint = (resolution?: ReasoningResolution) => {
   if (!resolution) {
@@ -56,9 +103,14 @@ export const ThinkingStrengthSelector = () => {
   const activeModelId = useSettings((state) => state.activeModelId)
   const profiles = useSettings((state) => state.modelProfiles)
   const reasoningMode = profiles.find((profile) => profile.id === activeModelId)?.reasoningMode
-  const [resolutions, setResolutions] = useState<
-    Partial<Record<ThinkingLevel, ReasoningResolution>>
-  >({})
+  const inputs: ResolutionInputs = {
+    model,
+    baseUrl,
+    apiProtocol,
+    mode: reasoningMode ?? 'auto',
+  }
+  const key = resolutionKey(inputs)
+  const [resolved, setResolved] = useState<{ key: string; map: ResolutionMap } | null>(null)
   const [open, setOpen] = useState(false)
   const { anchorRef, floatingRef, position } = useAnchoredPosition<
     HTMLButtonElement,
@@ -67,29 +119,23 @@ export const ThinkingStrengthSelector = () => {
   useDismiss(open, [anchorRef, floatingRef], () => setOpen(false))
   const current = levels.find((item) => item.value === level) ?? levels[2]
   const triggerLabel = expertMode ? t('expertMode') : t(current.label)
+  const resolutions = resolved?.key === key ? resolved.map : resolutionCache.get(key)
 
-  useEffect(() => {
-    let cancelled = false
-    void Promise.all(
-      levels.map(async (item) => {
-        const resolution = await resolveReasoning({
-          model,
-          baseUrl,
-          apiProtocol,
-          level: item.value,
-          mode: reasoningMode,
-        })
-        return [item.value, resolution] as const
-      })
-    ).then((entries) => {
-      if (!cancelled) {
-        setResolutions(Object.fromEntries(entries))
-      }
-    })
-    return () => {
-      cancelled = true
+  // 仅在展开或首次悬停/聚焦时按需解析，并按模型配置缓存，切会话不再重复计算。
+  const ensureResolutions = () => {
+    const cached = resolutionCache.get(key)
+    if (cached) {
+      setResolved((previous) =>
+        previous?.key === key && previous.map === cached ? previous : { key, map: cached }
+      )
+      return
     }
-  }, [apiProtocol, baseUrl, model, reasoningMode])
+    void loadResolutions(inputs).then((map) => {
+      setResolved((previous) =>
+        previous?.key === key && previous.map === map ? previous : { key, map }
+      )
+    })
+  }
 
   return (
     <>
@@ -100,8 +146,15 @@ export const ThinkingStrengthSelector = () => {
         aria-haspopup="listbox"
         aria-expanded={open}
         aria-label={`${t('thinkingMode')}: ${triggerLabel}`}
-        title={expertMode ? t('expertModeTooltip') : reasoningHint(resolutions[level])}
-        onClick={() => setOpen((value) => !value)}
+        title={expertMode ? t('expertModeTooltip') : reasoningHint(resolutions?.[level])}
+        onPointerEnter={ensureResolutions}
+        onFocus={ensureResolutions}
+        onClick={() => {
+          if (!open) {
+            ensureResolutions()
+          }
+          setOpen((value) => !value)
+        }}
       >
         <IconThinkOutline16 />
         <span>{triggerLabel}</span>
@@ -135,7 +188,7 @@ export const ThinkingStrengthSelector = () => {
                       <strong>{t(item.label)}</strong>
                       <small>{t(item.description)}</small>
                       <small className={styles.budget}>
-                        {reasoningHint(resolutions[item.value])}
+                        {reasoningHint(resolutions?.[item.value])}
                       </small>
                     </span>
                     {selected ? <IconCheckOutline16 /> : null}

@@ -1,10 +1,11 @@
+import clsx from 'clsx'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import {
   buildMessageVersions,
   getVisibleMessages,
   type MessageVersions,
 } from '../../services/chat/branches.js'
-import { selectMessageVersion } from '../../services/chat/store.js'
+import { selectMessageVersion, useChatStore } from '../../services/chat/store.js'
 import { addDraftQuote } from '../../services/chat/drafts.js'
 import type { Session } from '../../services/chat/types.js'
 import { closeSearchPanel } from '../search/searchPanelState.js'
@@ -35,6 +36,22 @@ const STICKY_THRESHOLD = 40
 const EMPTY_VERSIONS: MessageVersions = { ids: [], index: -1 }
 
 export const MessageList = ({
+  sessionId,
+  streaming,
+  footer,
+}: {
+  sessionId: string
+  streaming: boolean
+  footer: React.ReactNode
+}) => {
+  const session = useChatStore((state) => state.sessionCache[sessionId])
+  if (!session) {
+    return null
+  }
+  return <MessageListContent session={session} streaming={streaming} footer={footer} />
+}
+
+const MessageListContent = ({
   session,
   streaming,
   footer,
@@ -45,6 +62,7 @@ export const MessageList = ({
 }) => {
   const scrollRef = useRef<HTMLDivElement>(null)
   const contentRef = useRef<HTMLDivElement>(null)
+  const scrollFrameRef = useRef<number | null>(null)
   const stickyRef = useRef(true)
   const scrollTopRef = useRef(0)
   const restoreScrollRef = useRef<{ messageId: string; top: number } | null>(null)
@@ -84,10 +102,25 @@ export const MessageList = ({
     if (!content || !scroll) {
       return
     }
-    const observer = new ResizeObserver(scrollToBottom)
+    const scheduleScroll = () => {
+      if (scrollFrameRef.current !== null) {
+        return
+      }
+      scrollFrameRef.current = requestAnimationFrame(() => {
+        scrollFrameRef.current = null
+        scrollToBottom()
+      })
+    }
+    const observer = new ResizeObserver(scheduleScroll)
     observer.observe(content)
     observer.observe(scroll)
-    return () => observer.disconnect()
+    return () => {
+      observer.disconnect()
+      if (scrollFrameRef.current !== null) {
+        cancelAnimationFrame(scrollFrameRef.current)
+        scrollFrameRef.current = null
+      }
+    }
   }, [scrollToBottom])
 
   // 切换版本后将选择器留在原位置，避免回答长短变化导致操作区跳出视口。
@@ -250,40 +283,43 @@ export const MessageList = ({
         <div className={styles.scrollWrap}>
           <div ref={scrollRef} className={styles.scroll}>
             <div ref={contentRef} className={styles.column}>
-              {messages.map((message, index) =>
-                message.role === 'user' ? (
-                  <UserMessage
-                    key={message.id}
-                    sessionId={session.id}
-                    message={message}
-                    retryUploadId={uploadRetryId}
-                    isFirst={index === 0}
-                    isLast={index === lastIndex || index === lastIndex - 1}
-                    busy={streaming}
-                    versions={versions.get(message.id) ?? EMPTY_VERSIONS}
-                    onSelectVersion={selectVersion}
-                  />
-                ) : (
-                  <AssistantMessage
-                    key={message.id}
-                    sessionId={session.id}
-                    message={message}
-                    ephemeral={session.ephemeral === true}
-                    isLast={index === lastIndex}
-                    streaming={streaming && index === lastIndex}
-                    busy={streaming}
-                    voice={
-                      message.participantId
-                        ? session.group?.participants.find(
-                            (person) => person.id === message.participantId
-                          )?.ttsVoice
-                        : undefined
-                    }
-                    versions={versions.get(message.id) ?? EMPTY_VERSIONS}
-                    onSelectVersion={selectVersion}
-                  />
-                )
-              )}
+              {messages.map((message, index) => (
+                <div
+                  key={message.id}
+                  className={clsx(index < lastIndex ? styles.settledMessage : styles.entering)}
+                >
+                  {message.role === 'user' ? (
+                    <UserMessage
+                      sessionId={session.id}
+                      message={message}
+                      retryUploadId={uploadRetryId}
+                      isFirst={index === 0}
+                      isLast={index === lastIndex || index === lastIndex - 1}
+                      busy={streaming}
+                      versions={versions.get(message.id) ?? EMPTY_VERSIONS}
+                      onSelectVersion={selectVersion}
+                    />
+                  ) : (
+                    <AssistantMessage
+                      sessionId={session.id}
+                      message={message}
+                      ephemeral={session.ephemeral === true}
+                      isLast={index === lastIndex}
+                      streaming={streaming && index === lastIndex}
+                      busy={streaming}
+                      voice={
+                        message.participantId
+                          ? session.group?.participants.find(
+                              (person) => person.id === message.participantId
+                            )?.ttsVoice
+                          : undefined
+                      }
+                      versions={versions.get(message.id) ?? EMPTY_VERSIONS}
+                      onSelectVersion={selectVersion}
+                    />
+                  )}
+                </div>
+              ))}
             </div>
           </div>
           {showScrollBottom ? (

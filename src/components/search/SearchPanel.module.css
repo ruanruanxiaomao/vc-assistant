@@ -73,8 +73,8 @@
     z-index: 699;
     display: block;
     background: var(--overlay-paper);
-    backdrop-filter: blur(2px);
-    -webkit-backdrop-filter: blur(2px);
+    backdrop-filter: blur(var(--glass-blur));
+    -webkit-backdrop-filter: blur(var(--glass-blur));
   }
 
   .panel {

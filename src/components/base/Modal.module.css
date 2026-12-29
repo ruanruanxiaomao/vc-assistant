@@ -8,7 +8,7 @@
   box-sizing: border-box;
   padding: 12px;
   background-color: var(--overlay-paper);
-  backdrop-filter: blur(3px);
+  backdrop-filter: blur(var(--glass-blur));
   animation: modal-overlay-in 0.2s ease both;
 }
 

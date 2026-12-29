@@ -45,6 +45,17 @@
   min-height: 0;
 }
 
+/* 二级页覆盖时隐藏聊天层但保留 DOM 与滚动位置，返回时无需重建消息树。 */
+.chatLayer {
+  position: absolute;
+  inset: 0;
+}
+
+.chatLayerHidden {
+  visibility: hidden;
+  pointer-events: none;
+}
+
 .saveError {
   display: flex;
   align-items: center;

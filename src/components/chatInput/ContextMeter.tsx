@@ -1,10 +1,10 @@
 import clsx from 'clsx'
-import { useMemo, useState } from 'react'
+import { memo, useMemo, useRef, useState } from 'react'
 import { useTranslate } from '../../i18n/index.js'
 import { useIsMobile } from '../../app/viewport.js'
 import { getVisibleMessages } from '../../services/chat/branches.js'
 import { useChatStore } from '../../services/chat/store.js'
-import type { AssistantMessage, Message } from '../../services/chat/types.js'
+import type { AssistantMessage, Message, Session } from '../../services/chat/types.js'
 import { estimateTokens } from '../../services/api/openai.js'
 import { formatAgentTrace } from '../../services/chat/trace.js'
 import { useSettings } from '../../services/settings.js'
@@ -19,7 +19,63 @@ const lastAssistant = (messages: Message[] | undefined) =>
     .reverse()
     .find((message): message is AssistantMessage => message.role === 'assistant')
 
-export const ContextMeter = ({ sessionId }: { sessionId: string | null }) => {
+type SessionTotals = { input: number; output: number; cached: number }
+
+type TokenSnapshot = {
+  sessionId: string | null
+  messageCount: number
+  systemPrompt: string
+  compactedThroughId: string | undefined
+  estimatedTokens: number
+  compactedTokens: number
+  sessionTotals: SessionTotals
+}
+
+const computeTokenSnapshot = (
+  session: Session | undefined,
+  sessionId: string | null,
+  systemPrompt: string,
+  visibleMessages: Message[],
+  activeCompactionIndex: number | null
+): TokenSnapshot => {
+  const base = estimateTokens(systemPrompt)
+  const estimatedTokens =
+    base +
+    visibleMessages.reduce((total, message) => total + estimateTokens(messageText(message)), 0)
+  const compaction = session?.compaction
+  const compactedTokens =
+    !compaction || activeCompactionIndex === null
+      ? estimatedTokens
+      : base +
+        estimateTokens(compaction.summary) +
+        visibleMessages
+          .slice(activeCompactionIndex + 1)
+          .reduce((total, message) => total + estimateTokens(messageText(message)), 0)
+  const sessionTotals: SessionTotals = { input: 0, output: 0, cached: 0 }
+  for (const message of session?.messages ?? []) {
+    if (message.role !== 'assistant' || !message.usage) {
+      continue
+    }
+    sessionTotals.input += message.usage.input_tokens
+    sessionTotals.output += message.usage.output_tokens
+    sessionTotals.cached += message.usage.cache_read_input_tokens
+  }
+  return {
+    sessionId,
+    messageCount: session?.messages.length ?? 0,
+    systemPrompt,
+    compactedThroughId: compaction?.throughMessageId,
+    estimatedTokens,
+    compactedTokens,
+    sessionTotals,
+  }
+}
+
+export const ContextMeter = memo(function ContextMeter({
+  sessionId,
+}: {
+  sessionId: string | null
+}) {
   const t = useTranslate()
   const isMobile = useIsMobile()
   const [sheetOpen, setSheetOpen] = useState(false)
@@ -31,6 +87,9 @@ export const ContextMeter = ({ sessionId }: { sessionId: string | null }) => {
   const limit = useSettings((state) => state.contextLimit)
   const strategy = useSettings((state) => state.contextStrategy)
   const systemPrompt = useSettings((state) => state.systemPrompt)
+  const streaming = useChatStore(
+    (state) => sessionId !== null && Object.hasOwn(state.streaming, sessionId)
+  )
   const session = useChatStore((state) => (sessionId ? state.sessionCache[sessionId] : undefined))
   const lastReply = lastAssistant(session?.messages)
   const contextError = lastReply?.error?.kind === 'context'
@@ -39,12 +98,6 @@ export const ContextMeter = ({ sessionId }: { sessionId: string | null }) => {
   const contextUsage = storedUsage?.limit === limit ? storedUsage : undefined
   const compaction = session?.compaction
   const visibleMessages = useMemo(() => (session ? getVisibleMessages(session) : []), [session])
-  const estimatedTokens = useMemo(
-    () =>
-      estimateTokens(systemPrompt) +
-      visibleMessages.reduce((total, message) => total + estimateTokens(messageText(message)), 0),
-    [systemPrompt, visibleMessages]
-  )
   const activeCompaction = useMemo(() => {
     if (!compaction) {
       return null
@@ -52,17 +105,40 @@ export const ContextMeter = ({ sessionId }: { sessionId: string | null }) => {
     const index = visibleMessages.findIndex((message) => message.id === compaction.throughMessageId)
     return index >= 0 ? { index } : null
   }, [compaction, visibleMessages])
-  const compactedTokens = useMemo(() => {
-    if (!compaction || !activeCompaction) {
-      return estimatedTokens
+  const tokenSnapshotRef = useRef<TokenSnapshot | null>(null)
+  const tokenSnapshot = useMemo(() => {
+    const previous = tokenSnapshotRef.current
+    if (
+      streaming &&
+      previous &&
+      previous.sessionId === sessionId &&
+      previous.messageCount === (session?.messages.length ?? 0) &&
+      previous.systemPrompt === systemPrompt &&
+      previous.compactedThroughId === compaction?.throughMessageId
+    ) {
+      return previous
     }
-    const remaining = visibleMessages.slice(activeCompaction.index + 1)
-    return (
-      estimateTokens(systemPrompt) +
-      estimateTokens(compaction.summary) +
-      remaining.reduce((total, message) => total + estimateTokens(messageText(message)), 0)
+    const next = computeTokenSnapshot(
+      session,
+      sessionId,
+      systemPrompt,
+      visibleMessages,
+      activeCompaction?.index ?? null
     )
-  }, [activeCompaction, compaction, estimatedTokens, systemPrompt, visibleMessages])
+    tokenSnapshotRef.current = next
+    return next
+  }, [
+    activeCompaction?.index,
+    compaction?.throughMessageId,
+    session,
+    sessionId,
+    streaming,
+    systemPrompt,
+    visibleMessages,
+  ])
+  const estimatedTokens = tokenSnapshot.estimatedTokens
+  const compactedTokens = tokenSnapshot.compactedTokens
+  const sessionTotals = tokenSnapshot.sessionTotals
 
   const usedTokens = activeCompaction
     ? compactedTokens
@@ -73,20 +149,6 @@ export const ContextMeter = ({ sessionId }: { sessionId: string | null }) => {
   const cachedTokens = usage?.cache_read_input_tokens ?? 0
   const cachePercent =
     promptTokens > 0 ? Math.min(100, Math.round((cachedTokens / promptTokens) * 100)) : 0
-  const sessionTotals = useMemo(() => {
-    let input = 0
-    let output = 0
-    let cached = 0
-    for (const message of session?.messages ?? []) {
-      if (message.role !== 'assistant' || !message.usage) {
-        continue
-      }
-      input += message.usage.input_tokens
-      output += message.usage.output_tokens
-      cached += message.usage.cache_read_input_tokens
-    }
-    return { input, output, cached }
-  }, [session?.messages])
   const rawPercent = limit > 0 ? (usedTokens / limit) * 100 : 0
   const percent = Math.min(100, rawPercent)
   const mode: ContextUsageDetails['mode'] = activeCompaction
@@ -219,7 +281,7 @@ export const ContextMeter = ({ sessionId }: { sessionId: string | null }) => {
       />
     </>
   )
-}
+})
 
 const messageText = (message: Message) => {
   if (message.role === 'user') {

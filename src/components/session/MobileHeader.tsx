@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { memo, useEffect, useState } from 'react'
 import { IconEllipsisOutline16, IconMenuOutline20, NewChatIcon } from '../base/icons.js'
 import { VoiceCallButton } from '../voiceCall/VoiceCallButton.js'
 import { useTranslate } from '../../i18n/index.js'
@@ -15,7 +15,11 @@ import { pauseBrowserOverlay } from '../../services/web/browserPane.js'
 import styles from './MobileHeader.module.css'
 
 /** 移动端顶栏：左侧菜单，中间模型切换，右侧新对话与折叠的更多功能。 */
-export const MobileHeader = ({ sessionId }: { sessionId: string | null }) => {
+export const MobileHeader = memo(function MobileHeader({
+  sessionId,
+}: {
+  sessionId: string | null
+}) {
   const t = useTranslate()
   const [menuOpen, setMenuOpen] = useState(false)
 
@@ -81,4 +85,4 @@ export const MobileHeader = ({ sessionId }: { sessionId: string | null }) => {
       </div>
     </div>
   )
-}
+})

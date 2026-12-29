@@ -84,8 +84,7 @@ const formatFileSize = (size: number) =>
 
 /** 输入框：自适应高度的文本框 + 文件 + 思考强度与智能搜索 + 语音输入 + 发送 / 停止 */
 export const ChatInput = memo(function ChatInput({ sessionId }: { sessionId: string | null }) {
-  // 切换目标时释放录音、转写和 DOM 状态；文字与附件由草稿服务保留。
-  return <Input key={sessionId === null ? 'new' : `session:${sessionId}`} sessionId={sessionId} />
+  return <Input sessionId={sessionId} />
 })
 
 const Input = ({ sessionId }: { sessionId: string | null }) => {
@@ -516,6 +515,15 @@ const Input = ({ sessionId }: { sessionId: string | null }) => {
       }),
     [cancelVoice]
   )
+
+  // 切换目标时只重置临时 UI 状态并释放录音/转写，不销毁重建整个输入组件树。
+  useEffect(() => {
+    setSlashDismissed(false)
+    setMentionDismissed(false)
+    setPromptIndex(0)
+    setMentionIndex(0)
+    cancelVoice()
+  }, [sessionId, cancelVoice])
 
   // 移动端录音时用频谱替代输入框内容
   const recording = voice.status === 'recording'

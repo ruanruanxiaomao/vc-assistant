@@ -5,13 +5,14 @@ import {
   IconChevronDownOutline14,
   IconChevronRightOutline14,
 } from '../base/icons.js'
-import { setSessionTodos } from '../../services/chat/store.js'
-import type { Session } from '../../services/chat/types.js'
+import { setSessionTodos, useChatStore } from '../../services/chat/store.js'
 import styles from './TodoPanel.module.css'
 
+const NO_TODOS: [] = []
+
 /** 会话级任务清单：Agent 用 update_todo 维护，用户也可以直接勾选或清除。 */
-export const TodoPanel = ({ session }: { session: Session }) => {
-  const todos = session.todos ?? []
+export const TodoPanel = ({ sessionId }: { sessionId: string }) => {
+  const todos = useChatStore((state) => state.sessionCache[sessionId]?.todos ?? NO_TODOS)
   const [open, setOpen] = useState(true)
   if (todos.length === 0) {
     return null
@@ -20,7 +21,7 @@ export const TodoPanel = ({ session }: { session: Session }) => {
   const allDone = completed === todos.length
   const toggle = (id: string) => {
     setSessionTodos(
-      session.id,
+      sessionId,
       todos.map((todo) => (todo.id === id ? { ...todo, done: !todo.done } : todo))
     )
   }
@@ -45,7 +46,7 @@ export const TodoPanel = ({ session }: { session: Session }) => {
         <button
           type="button"
           className={styles.clear}
-          onClick={() => setSessionTodos(session.id, [])}
+          onClick={() => setSessionTodos(sessionId, [])}
         >
           清除
         </button>

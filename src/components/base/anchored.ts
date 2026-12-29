@@ -176,17 +176,30 @@ export const useAnchoredPosition = <T extends HTMLElement, F extends HTMLElement
       return
     }
     const anchor = getAnchor()
-    const observer = new ResizeObserver(() => update())
+    let frame = 0
+    const scheduleUpdate = () => {
+      if (frame !== 0) {
+        return
+      }
+      frame = requestAnimationFrame(() => {
+        frame = 0
+        update()
+      })
+    }
+    const observer = new ResizeObserver(scheduleUpdate)
     observer.observe(floating)
     if (anchor) {
       observer.observe(anchor)
     }
-    window.addEventListener('scroll', update, { capture: true, passive: true })
-    window.addEventListener('resize', update, { passive: true })
+    window.addEventListener('scroll', scheduleUpdate, { capture: true, passive: true })
+    window.addEventListener('resize', scheduleUpdate, { passive: true })
     return () => {
+      if (frame !== 0) {
+        cancelAnimationFrame(frame)
+      }
       observer.disconnect()
-      window.removeEventListener('scroll', update, { capture: true })
-      window.removeEventListener('resize', update)
+      window.removeEventListener('scroll', scheduleUpdate, { capture: true })
+      window.removeEventListener('resize', scheduleUpdate)
     }
   }, [floatingRef, getAnchor, open, update])
 

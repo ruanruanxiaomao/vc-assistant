@@ -40,8 +40,6 @@ window.addEventListener(
 /** 同步页面主题、根画布背景和支持 theme-color 的浏览器栏。 */
 const commitTheme = (theme: Theme) => {
   const body = document.body
-  // 主题切换帧禁用过渡，使页面颜色同步更新
-  body.classList.add('change-theme')
   body.classList.toggle('dark', theme === 'dark')
   body.classList.toggle('light', theme === 'light')
   body.setAttribute('data-theme', theme)
@@ -55,9 +53,6 @@ const commitTheme = (theme: Theme) => {
   if (document.readyState === 'complete') {
     syncPageBackground()
   }
-  setTimeout(() => {
-    body.classList.remove('change-theme')
-  }, 0)
 }
 
 type ViewTransitionDocument = Document & {
@@ -69,9 +64,12 @@ let appliedTheme: Theme | null = null
 /** 已有主题发生变化时，以最后触点为中心做一次柔和的墨色晕染；不支持则直接切换。 */
 const applyTheme = (theme: Theme) => {
   const startViewTransition = (document as ViewTransitionDocument).startViewTransition
+  // Android WebView 与长对话场景下全屏裁切动画重绘成本过高，直接瞬切。
   const animate =
     appliedTheme !== null &&
     typeof startViewTransition === 'function' &&
+    document.documentElement.dataset.platform !== 'android' &&
+    document.querySelectorAll('[data-message-id]').length <= 30 &&
     !window.matchMedia('(prefers-reduced-motion: reduce)').matches
   if (!animate) {
     commitTheme(theme)

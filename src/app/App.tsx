@@ -1,5 +1,5 @@
 import clsx from 'clsx'
-import { useEffect, useRef } from 'react'
+import { lazy, Suspense, useEffect, useRef } from 'react'
 import { useTranslate } from '../i18n/index.js'
 import { SETTINGS_WRITE_ERROR_EVENT, useSettings } from '../services/settings.js'
 import { useIsMobile, useMobileViewport } from './viewport.js'
@@ -33,8 +33,6 @@ import { initProjects } from '../services/projects/projects.js'
 import { ProjectDialog } from '../components/projects/ProjectDialog.js'
 import { SideChatPanel } from '../components/sideChat/SideChatPanel.js'
 import { WorkspacePreviewDialog } from '../components/workspace/WorkspacePreviewDialog.js'
-import { SettingsDialog } from '../components/settings/SettingsDialog.js'
-import { FeatureCenter } from '../components/features/FeatureCenter.js'
 import { VoiceCallScreen } from '../components/voiceCall/VoiceCallScreen.js'
 import { useVoiceCall } from '../components/voiceCall/voiceCallState.js'
 import { Toast } from '../components/base/Toast.js'
@@ -50,11 +48,30 @@ import { stopReadAloud } from '../services/speech/readAloud.js'
 import { CollapsedSider } from '../components/sider/CollapsedSider.js'
 import { closeMobileSider, useMobileSider } from '../components/sider/mobileSiderState.js'
 import { MobileSider, Sider } from '../components/sider/Sider.js'
-import { WorkspaceDialog } from '../components/workspace/WorkspaceDialog.js'
-import { GroupSettingsPage } from '../components/sider/GroupSettingsPage.js'
 import { closeWorkspace, useWorkspaceDialog } from '../components/workspace/workspaceDialogState.js'
 import { closeAppPage, useAppPage } from '../components/navigation/appPageState.js'
 import styles from './App.module.css'
+
+const FeatureCenter = lazy(() =>
+  import('../components/features/FeatureCenter.js').then((module) => ({
+    default: module.FeatureCenter,
+  }))
+)
+const WorkspaceDialog = lazy(() =>
+  import('../components/workspace/WorkspaceDialog.js').then((module) => ({
+    default: module.WorkspaceDialog,
+  }))
+)
+const GroupSettingsPage = lazy(() =>
+  import('../components/sider/GroupSettingsPage.js').then((module) => ({
+    default: module.GroupSettingsPage,
+  }))
+)
+const SettingsDialog = lazy(() =>
+  import('../components/settings/SettingsDialog.js').then((module) => ({
+    default: module.SettingsDialog,
+  }))
+)
 
 /**
  * 排空 MCP 通道收到的 KY 导入包（本机连接器 /mcp 的 ky_import_bundle 工具写入队列），
@@ -113,10 +130,9 @@ export const App = () => {
   const initError = useChatStore((state) => state.initError)
   const saveError = useChatStore((state) => Object.values(state.sessionSaveErrors).some(Boolean))
   const importingHistory = useChatStore((state) => state.importingHistory)
-  const session = useChatStore((state) =>
-    state.activeId !== null && Object.hasOwn(state.sessionCache, state.activeId)
-      ? state.sessionCache[state.activeId]
-      : undefined
+  const activeId = useChatStore((state) => state.activeId)
+  const hasActiveSession = useChatStore(
+    (state) => state.activeId !== null && Object.hasOwn(state.sessionCache, state.activeId)
   )
   const sessionLoadError = useChatStore((state) =>
     state.activeId === null ? false : state.sessionLoadErrors[state.activeId] === true
@@ -125,7 +141,6 @@ export const App = () => {
   const streaming = useChatStore((state) =>
     state.activeId === null ? false : Object.hasOwn(state.streaming, state.activeId)
   )
-  const activeId = useChatStore((state) => state.activeId)
   const voiceCallOpen = useVoiceCall((state) => state.open)
   const mobileSiderOpen = useMobileSider((state) => state.open)
   const workspaceTab = useWorkspaceDialog((state) => state.initialTab)
@@ -293,51 +308,61 @@ export const App = () => {
           ) : null}
           <div className={styles.content}>
             {siderCollapsed ? <CollapsedSider /> : null}
-            {appPage === 'features' ? (
-              <FeatureCenter />
-            ) : appPage === 'workspace' ? (
-              <WorkspaceDialog open initialTab={workspaceTab} onClose={closeWorkspace} />
-            ) : appPage === 'group' ? (
-              <GroupSettingsPage />
-            ) : appPage === 'settings' ? (
-              <SettingsDialog />
-            ) : !ready || (activeId !== null && !session) ? (
-              <div className={styles.loadingView}>
-                {isMobile ? <MobileHeader sessionId={activeId} /> : null}
-                <div className={styles.loadingState} role="status" aria-live="polite">
-                  <span>
-                    {(!ready ? initError : sessionLoadError)
-                      ? t(!ready ? 'sessionListLoadFailed' : 'sessionLoadFailed')
-                      : t('sessionLoading')}
-                  </span>
-                  {(!ready ? initError : sessionLoadError) ? (
-                    <Button
-                      variant="outlined"
-                      size="m"
-                      onClick={() => {
-                        if (!ready) {
-                          void initChat()
-                        } else if (activeId !== null) {
-                          selectSession(activeId)
-                        }
-                      }}
-                    >
-                      {t('retry')}
-                    </Button>
-                  ) : null}
+            <div
+              className={clsx(styles.chatLayer, appPage !== 'chat' && styles.chatLayerHidden)}
+              aria-hidden={appPage !== 'chat'}
+            >
+              {!ready || (activeId !== null && !hasActiveSession) ? (
+                <div className={styles.loadingView}>
+                  {isMobile ? <MobileHeader sessionId={activeId} /> : null}
+                  <div className={styles.loadingState} role="status" aria-live="polite">
+                    <span>
+                      {(!ready ? initError : sessionLoadError)
+                        ? t(!ready ? 'sessionListLoadFailed' : 'sessionLoadFailed')
+                        : t('sessionLoading')}
+                    </span>
+                    {(!ready ? initError : sessionLoadError) ? (
+                      <Button
+                        variant="outlined"
+                        size="m"
+                        onClick={() => {
+                          if (!ready) {
+                            void initChat()
+                          } else if (activeId !== null) {
+                            selectSession(activeId)
+                          }
+                        }}
+                      >
+                        {t('retry')}
+                      </Button>
+                    ) : null}
+                  </div>
                 </div>
-              </div>
-            ) : session ? (
-              <ErrorBoundary resetKey={activeId}>
-                <SessionView
-                  session={session}
-                  streaming={streaming}
-                  siderCollapsed={siderCollapsed}
-                />
-              </ErrorBoundary>
-            ) : (
-              <Welcome />
-            )}
+              ) : activeId !== null ? (
+                <ErrorBoundary resetKey={activeId}>
+                  <SessionView
+                    sessionId={activeId}
+                    streaming={streaming}
+                    siderCollapsed={siderCollapsed}
+                  />
+                </ErrorBoundary>
+              ) : (
+                <Welcome />
+              )}
+            </div>
+            {appPage !== 'chat' ? (
+              <Suspense fallback={null}>
+                {appPage === 'features' ? (
+                  <FeatureCenter />
+                ) : appPage === 'workspace' ? (
+                  <WorkspaceDialog open initialTab={workspaceTab} onClose={closeWorkspace} />
+                ) : appPage === 'group' ? (
+                  <GroupSettingsPage />
+                ) : (
+                  <SettingsDialog />
+                )}
+              </Suspense>
+            ) : null}
           </div>
         </main>
         {appPage === 'chat' && !voiceCallOpen ? <BrowserPane /> : null}
