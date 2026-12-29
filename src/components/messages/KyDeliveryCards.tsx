@@ -59,6 +59,12 @@ const statusView = (
     return { state: 'queued', text: '投递中…' }
   }
   if (receipt?.status === 'imported') {
+    if (receipt.targetModule === 'math') {
+      return {
+        state: 'imported',
+        text: '已送入 KY 数学题库（点击在 KY 中直接开做本套题）',
+      }
+    }
     return {
       state: 'imported',
       text: receipt.targetModule === 'reader' ? '✓ 已在 KY 精读打开' : '✓ 已在 KY 打开',
@@ -285,9 +291,14 @@ const KyDeliveryCardItem = ({
   const handleOpenInKy = async () => {
     try {
       const targetModule = receipt?.targetModule || entry?.targetModule || 'md'
+      const batchSource =
+        targetModule === 'math'
+          ? receipt?.batchSource || (entry?.title ? entry.title.replace(/\.json$/i, '') : undefined)
+          : undefined
       const hash = kyHashForModule(
         targetModule,
-        targetModule === 'reader' ? receipt?.itemId : undefined
+        targetModule === 'reader' || targetModule === 'math' ? receipt?.itemId : undefined,
+        batchSource
       )
       await openKyApp({ route: normalizeKyRoute(hash) })
     } catch (error) {

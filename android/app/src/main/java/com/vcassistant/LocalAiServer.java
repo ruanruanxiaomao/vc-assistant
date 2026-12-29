@@ -927,6 +927,7 @@ public class LocalAiServer extends NanoHTTPD {
                                             .put("enum", new JSONArray(java.util.Arrays.asList("imported", "rejected"))))
                                     .put("targetModule", new JSONObject().put("type", "string"))
                                     .put("itemId", new JSONObject().put("type", "string"))
+                                    .put("batchSource", new JSONObject().put("type", "string"))
                                     .put("summary", new JSONObject().put("type", "string"))
                                     .put("error", new JSONObject().put("type", "string")))
                             .put("required", new JSONArray(java.util.Arrays.asList("id", "status")))));
@@ -1088,6 +1089,7 @@ public class LocalAiServer extends NanoHTTPD {
                                 .put("status", "rejected".equals(receipt.optString("status")) ? "rejected" : "imported")
                                 .put("targetModule", targetModule)
                                 .put("itemId", receipt.optString("itemId", ""))
+                                .put("batchSource", receipt.optString("batchSource", ""))
                                 .put("summary", receipt.optString("summary", ""))
                                 .put("error", receipt.optString("error", ""))
                                 .put("title", oldItem != null ? oldItem.optString("title", "") : "")

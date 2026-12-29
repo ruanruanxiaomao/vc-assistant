@@ -10,6 +10,7 @@ import {
 import {
   detectKyJsonModule,
   kyExportSlug,
+  normalizeKyMathPayload,
   normalizeKyReaderPayload,
   type KyTargetModule,
 } from '../../bridge/kyDeliveryProtocol.js'
@@ -234,13 +235,24 @@ export const runKyTools = async (execution: ToolExecution): Promise<string | und
           : detected === 'bundle' || detected === 'generic-json'
             ? 'auto'
             : detected
-      const path = normalizeWorkspacePath(`ky-exports/${kyExportSlug(title)}.json`)
-      await writeWorkspaceFileWithChange(path, JSON.stringify(payload, null, 2), context)
+      let finalPayload = payload
+      let mathCount = 0
+      if (targetModule === 'math') {
+        const normalized = normalizeKyMathPayload(payload, { title })
+        finalPayload = normalized.payload
+        mathCount = normalized.count
+      }
+      const archivePath =
+        targetModule === 'math'
+          ? `ky-exports/math/${kyExportSlug(title)}.json`
+          : `ky-exports/${kyExportSlug(title)}.json`
+      const path = normalizeWorkspacePath(archivePath)
+      await writeWorkspaceFileWithChange(path, JSON.stringify(finalPayload, null, 2), context)
       const autoPush = args.autoPush === '' || args.autoPush !== 'false'
       let inboxCount = 0
       if (autoPush) {
         const pushTitle = `${title}.json`
-        inboxCount = await sendJsonToKyInbox(pushTitle, payload, {
+        inboxCount = await sendJsonToKyInbox(pushTitle, finalPayload, {
           targetModule,
           openImmediately: true,
           ...(context.sessionId ? { conversationId: context.sessionId } : {}),
@@ -257,6 +269,7 @@ export const runKyTools = async (execution: ToolExecution): Promise<string | und
         inboxCount,
         detectedModule: detected,
         targetModule,
+        ...(targetModule === 'math' ? { mathCount } : {}),
       })
     }
     case 'save_reading': {

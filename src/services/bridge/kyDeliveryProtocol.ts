@@ -38,6 +38,7 @@ export type KyDeliveryReceipt = {
   status: 'imported' | 'rejected'
   targetModule?: string
   itemId?: string
+  batchSource?: string
   summary?: string
   error?: string
   title?: string
@@ -193,9 +194,23 @@ export const kyJsonModuleLabel = (module: KyJsonModule): string =>
   module === 'generic-json' ? '通用 JSON' : (KY_MODULE_LABELS[module] ?? 'KY 导入')
 
 /** KY 路由：reader 用真实路由 #/read/<id>（无 id 时落 #/library），其余对应各模块路由。 */
-export const kyHashForModule = (module: string, itemId?: string): string => {
+export const kyHashForModule = (
+  module: string,
+  itemId?: string,
+  batchSource?: string
+): string => {
   if (module === 'reader') {
     return itemId ? `#/read/${encodeURIComponent(itemId)}` : '#/library'
+  }
+  if (module === 'math') {
+    const params: string[] = []
+    if (batchSource) {
+      params.push(`batch=${encodeURIComponent(batchSource)}`)
+    }
+    if (itemId) {
+      params.push(`focus=${encodeURIComponent(itemId)}`)
+    }
+    return params.length ? `#/math?${params.join('&')}` : '#/math'
   }
   if (SIX_MODULES.has(module)) {
     return `#/${module}`
@@ -263,6 +278,225 @@ export const normalizeKyReaderPayload = (raw: RawRecord): RawRecord => {
     ...(Array.isArray(raw.quiz) || isRecord(raw.quiz) ? { quiz: raw.quiz } : {}),
     paragraphs,
   }
+}
+
+const MATH_ANSWER_LETTERS = 'ABCDEFGH'
+
+const stripMathOptionPrefix = (text: string): string =>
+  text.replace(/^[A-H]\s*[.．、,，:：)）]\s*/i, '')
+
+const compactAnswer = (text: string): string => text.replace(/\s+/g, '').trim()
+
+const hasMathStep = (step: unknown): boolean => {
+  if (typeof step === 'string') {
+    return step.trim() !== ''
+  }
+  if (!isRecord(step)) {
+    return false
+  }
+  return (
+    nonEmptyString(step.md) !== '' ||
+    nonEmptyString(step.text) !== '' ||
+    nonEmptyString(step.content) !== ''
+  )
+}
+
+const normalizeMathQuestion = (
+  raw: unknown,
+  index: number,
+  title: string
+): RawRecord => {
+  if (!isRecord(raw)) {
+    throw new Error(`数学题第 ${index + 1} 题不是对象`)
+  }
+  const question: RawRecord = { ...raw }
+  const stem =
+    nonEmptyString(question.stem) ||
+    nonEmptyString(question.title) ||
+    nonEmptyString(question.question)
+  if (!stem) {
+    throw new Error(`数学题第 ${index + 1} 题缺少 stem（题干）`)
+  }
+  question.stem = stem
+
+  const rawOptions = Array.isArray(question.options)
+    ? question.options
+    : question.options == null
+      ? []
+      : [question.options]
+  const options = rawOptions
+    .map((entry) => {
+      const text = isRecord(entry)
+        ? nonEmptyString(entry.text) ||
+          nonEmptyString(entry.value) ||
+          nonEmptyString(entry.label) ||
+          nonEmptyString(entry.content)
+        : entry == null
+          ? ''
+          : String(entry).trim()
+      return text.trim()
+    })
+    .filter(Boolean)
+    .map(stripMathOptionPrefix)
+    .map((text) => text.trim())
+    .filter(Boolean)
+  if (question.options !== undefined) {
+    question.options = options
+  }
+
+  const rawType = nonEmptyString(question.type).toLowerCase()
+  const isChoice = rawType === 'choice' || rawType === '选择' || rawType === '单选' || options.length >= 2
+  if (isChoice) {
+    if (options.length < 2) {
+      throw new Error(`数学题第 ${index + 1} 题是选择题，但 options 少于 2 项`)
+    }
+    let rawAnswerValue: unknown = question.answer
+    if (Array.isArray(rawAnswerValue)) {
+      if (rawAnswerValue.length !== 1) {
+        throw new Error(`数学题第 ${index + 1} 题是选择题，answer 必须是单个大写字母 A–H`)
+      }
+      rawAnswerValue = rawAnswerValue[0]
+    }
+    const rawAnswer = rawAnswerValue == null ? '' : String(rawAnswerValue).trim()
+    if (!rawAnswer) {
+      throw new Error(`数学题第 ${index + 1} 题缺少 answer（选择题必须为 A–H 单个字母）`)
+    }
+    let letter =
+      rawAnswer
+        .toUpperCase()
+        .match(/^([A-H])(?:\s*[.．、,，:：)）])?$/)?.[1] || ''
+    if (!letter) {
+      const matched = options.findIndex(
+        (option) => compactAnswer(option) === compactAnswer(rawAnswer)
+      )
+      if (matched >= 0 && matched < MATH_ANSWER_LETTERS.length) {
+        letter = MATH_ANSWER_LETTERS.charAt(matched)
+      }
+    }
+    if (!letter) {
+      throw new Error(
+        `数学题第 ${index + 1} 题是选择题，answer 必须为 A–H 单个字母（或与某个选项完全一致的文本），当前为「${rawAnswer}」`
+      )
+    }
+    if (MATH_ANSWER_LETTERS.indexOf(letter) >= options.length) {
+      throw new Error(
+        `数学题第 ${index + 1} 题 answer ${letter} 超出选项数量（共 ${options.length} 项）`
+      )
+    }
+    question.answer = letter
+    if (rawType !== 'choice' && rawType !== '选择' && rawType !== '单选') {
+      question.type = 'choice'
+    }
+  } else {
+    const answerFilled = Array.isArray(question.answer)
+      ? question.answer.some((item) => nonEmptyString(item) !== '')
+      : nonEmptyString(question.answer) !== ''
+    if (!answerFilled) {
+      throw new Error(`数学题第 ${index + 1} 题缺少 answer`)
+    }
+  }
+
+  const explainSteps = question.explainSteps
+  if (!Array.isArray(explainSteps) || !explainSteps.some(hasMathStep)) {
+    throw new Error(
+      `数学题第 ${index + 1} 题缺少 explainSteps（必须提供 3–4 步 {h, md} 分步解析）`
+    )
+  }
+
+  if (!nonEmptyString(question.source)) {
+    question.source = title
+  }
+  return question
+}
+
+/**
+ * 归一化并校验 publish_ky_json 的数学题库载荷：
+ * 支持裸数组 / { math } / { questions } / { spec, module:'math', items } / 单题对象 / kyMathBank_v1。
+ * 校验 stem 与选择题单字母 answer，自动把选项文本答案映射为字母、为缺失 source 补本次 title。
+ */
+export const normalizeKyMathPayload = (
+  raw: unknown,
+  options: { title: string }
+): { payload: unknown; count: number } => {
+  const title = nonEmptyString(options.title) || 'ky-export'
+  let kind: 'array' | 'math' | 'questions' | 'items' | 'single' | 'legacy'
+  let sourceList: unknown[]
+  let container: RawRecord | null = null
+
+  if (Array.isArray(raw)) {
+    kind = 'array'
+    sourceList = raw
+  } else if (isRecord(raw)) {
+    container = raw
+    if (
+      raw.spec === 'ky-next/import/v1' &&
+      raw.module === 'math' &&
+      Array.isArray(raw.items)
+    ) {
+      kind = 'items'
+      sourceList = raw.items
+    } else if (Array.isArray(raw.math)) {
+      kind = 'math'
+      sourceList = raw.math
+    } else if (Array.isArray(raw.questions)) {
+      kind = 'questions'
+      sourceList = raw.questions
+    } else if (raw.kyMathBank_v1 != null) {
+      const legacy = Array.isArray(raw.kyMathBank_v1)
+        ? raw.kyMathBank_v1
+        : typeof raw.kyMathBank_v1 === 'string'
+          ? (() => {
+              try {
+                const parsed = JSON.parse(raw.kyMathBank_v1) as unknown
+                return Array.isArray(parsed) ? parsed : null
+              } catch {
+                return null
+              }
+            })()
+          : null
+      if (!legacy) {
+        throw new Error('publish_ky_json 的 kyMathBank_v1 必须是题目数组或题目数组 JSON 字符串')
+      }
+      kind = 'legacy'
+      sourceList = legacy
+    } else if (
+      nonEmptyString(raw.stem) ||
+      nonEmptyString(raw.title) ||
+      nonEmptyString(raw.question)
+    ) {
+      kind = 'single'
+      sourceList = [raw]
+    } else {
+      throw new Error(
+        'publish_ky_json 的数学内容需为题目数组、{math:[…]}、{questions:[…]} 或 {spec:"ky-next/import/v1", module:"math", items:[…]}'
+      )
+    }
+  } else {
+    throw new Error(
+      'publish_ky_json 的数学内容需为题目数组、{math:[…]}、{questions:[…]} 或 {spec:"ky-next/import/v1", module:"math", items:[…]}'
+    )
+  }
+
+  if (!sourceList.length) {
+    throw new Error('publish_ky_json 的数学题目列表为空')
+  }
+  const questions = sourceList.map((item, index) => normalizeMathQuestion(item, index, title))
+  if (kind === 'array') {
+    return { payload: questions, count: questions.length }
+  }
+  if (kind === 'single') {
+    return { payload: questions[0], count: 1 }
+  }
+  if (kind === 'items') {
+    return { payload: { ...(container || {}), items: questions }, count: questions.length }
+  }
+  if (kind === 'math') {
+    return { payload: { ...(container || {}), math: questions }, count: questions.length }
+  }
+  if (kind === 'questions') {
+    return { payload: { ...(container || {}), questions }, count: questions.length }
+  }
+  return { payload: { ...(container || {}), kyMathBank_v1: questions }, count: questions.length }
 }
 
 export const kyExportSlug = (headline: string): string => {

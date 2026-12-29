@@ -682,6 +682,9 @@ const buildFullAgentInstructions = (
         hasTool('publish_ky_reader')
           ? '- 用户要「生成精读 / 外刊精读 / 双语精读发到 KY」时，优先调用 publish_ky_reader 直接产出结构化 paragraphs（每句 en/cn、可选 vocab/syntax），它会校验落盘并通过 MCP 实时推送到 KY 自动打开；不要手写 fields 漂移的 JSON 再用 write_file。其它模块结构化数据用 publish_ky_json。'
           : '',
+        hasTool('publish_ky_json')
+          ? '- 用户要求「出数学题 / 组一套专项练习发到 KY」时，按 ky-schemas.md 的 math 规范产出带统一 source、单字母 answer 与 3–4 步 explainSteps 的 JSON，调用 publish_ky_json({ title, json, targetModule: "math" }) 直送 KY，KY 将自动打开本次套卷并定位到第 1 题。'
+          : null,
         hasTool('match_ky_vocab')
           ? '- 用户粘贴英文文章并要求「筛出 KY 词库单词 / 标注考研重点词 / 生成带词库标注的精读 HTML」时，必须先调用 match_ky_vocab 获取权威命中结果，再基于返回的 matches 与 dictSyncedAt 生成 HTML 或精读报告；若文章直接发给 KY 精读可继续调用 publish_ky_reader，KY 精读会自动叠加实时内置词库标注，无需在正文里硬编码 HTML 标签。'
           : null,

@@ -31,7 +31,7 @@ export const SKILL_ALIASES: Record<string, string> = {
 const KAOYAN_KY_ROUTING = `# 考研产物输出路由（优先遵守）
 
 - 英语阅读、外刊精读、真题文章精讲、长难句文章训练：先调用 \`match_ky_vocab\` 查出用户本人的 KY 错词、收藏词与今日待复习词并在解析中优先点名提醒，再整理为逐句双语 \`paragraphs\`（每句 en/cn，可带 vocab/syntax），按需调用 \`publish_ky_reader\` 直送 KY 精读。
-- 数学题目、错题归档、英语作文/范文库：整理为对应模块的 JSON，优先调用 \`publish_ky_json\` 并指定正确的 \`targetModule\`；生成前先用 \`read_file\` 读取 \`skills/ky-study-bridge/references/ky-schemas.md\` 核对字段。
+- 数学题目、错题归档、英语作文/范文库：整理为对应模块的 JSON，优先调用 \`publish_ky_json\` 并指定正确的 \`targetModule\`；生成前先用 \`read_file\` 读取 \`skills/ky-study-bridge/references/ky-schemas.md\` 核对字段。数学题必须按 \`math\` 规范产出统一 \`source\`、单字母 \`answer\` 与 3–4 步 \`explainSteps\`，调用 \`publish_ky_json({ title, json, targetModule: 'math' })\` 直送 KY，KY 会自动打开本次套卷并定位到第 1 题。
 - 复习规划、方法论长文、估分复盘等 Markdown 长文：按本技能产物规范写入工作区，再用 \`save_reading\` 或 \`send_file_to_ky\` 推送到 KY。
 - 详细字段与投递约束见 \`ky-study-bridge\` 技能；不要把旧版手工 JSON 导入流程当成唯一方式。`
 
@@ -79,14 +79,14 @@ export const BUILTIN_SKILLS: BuiltinSkill[] = [
     name: 'ky-study-bridge',
     description:
       '通过本机 MCP 通道在 VC-assistant 与 KY 学习台（app v2）之间双向同步学习数据与文档。当用户要求导入 KY 导出包、把生成内容发送到 KY、制作可在 KY 精读打开的双语文章、生成数学题库/错题本/作文/词库/课表 JSON，或推送 Markdown/HTML/PDF/EPUB 到 KY 查看器时使用（即使用户只说「发到 KY」「做成精读」「放进错题本」也适用）。不要用于纯工作区普通文件管理或与 KY 无关的通用 JSON 编写；也用于对照 KY 词库筛查英文文章中的考研词/错词/收藏词。',
-    builtinRevision: 3,
+    builtinRevision: 4,
     instructions: `# KY 学习台双向 MCP 连接器
 
 VC 与 KY 通过本机 MCP（Streamable HTTP \`127.0.0.1:18343/mcp\` 与实时投递回执）互联，不再使用旧版分享通道。
 
 ## 1. 路由决策（先选对工具，再写文件）
 - **生成双语精读文章发到 KY**：优先直接调用 \`publish_ky_reader\`（自动校验结构、落盘留档到 \`ky-exports/reader/\` 并通过 MCP 实时推送打开），不要手写易漂移的 JSON 再 \`write_file\`。
-- **生成数学题、错题、作文、词库或课表 JSON 发到 KY**：先 \`read_file\` 读取 \`skills/ky-study-bridge/references/ky-schemas.md\` 核对目标模块字段，再调用 \`publish_ky_json\`（标题 + JSON 对象 + 可选 \`targetModule\`；未知时可用 auto）。
+- **生成数学题、错题、作文、词库或课表 JSON 发到 KY**：先 \`read_file\` 读取 \`skills/ky-study-bridge/references/ky-schemas.md\` 核对目标模块字段，再调用 \`publish_ky_json\`（标题 + JSON 对象 + 可选 \`targetModule\`；未知时可用 auto）。数学题按下方 \`math\` 规范带统一 \`source\`、单字母 \`answer\` 与 3–4 步 \`explainSteps\`，调用 \`publish_ky_json({ title, json, targetModule: 'math' })\` 后 KY 会自动打开本次套卷并定位第 1 题。
 - **发送已有工作区文件（.json/.md/.txt/.html/.pdf/.epub）**：调用 \`send_file_to_ky({ path })\`；JSON 会自动预检并按模块路由。
 - **保存长文笔记并同步 KY**：调用 \`save_reading\`。
 - **把 KY 导出的数据导入 VC**：调用 \`import_ky_bundle\`（先 \`dryRun=true\` 预览条数，用户确认后再正式导入；资料落到固定镜像目录 \`imports/ky-next/\` 供 \`search_study_notes\` 检索，SRS 复习在 KY 学习台完成）。
@@ -109,9 +109,12 @@ VC 与 KY 通过本机 MCP（Streamable HTTP \`127.0.0.1:18343/mcp\` 与实时�
 - 去重键：\`标题 | 首句\`；最多保留 200 篇。
 
 ## 2. math（数学题库）
-- 必填：\`stem\`（别名 title/question）。
-- 字段：\`subject\`（\`calc\`/\`linear\`/\`prob\`）、\`papers\`（\`[1,2,3]\`）、\`chapter\`、\`topic\`、\`type\`（\`choice\`/\`blank\`/\`solve\`）、\`options\`、\`answer\`、\`explainSteps: [{ h, md }]\`、\`difficulty\`（1–5）。
-- 去重键：id 或归一化题干。
+- **必填字段**：\`stem\`、\`type\`（\`choice\`/\`blank\`/\`solve\`）、\`answer\`、\`explainSteps\`。
+- **套卷批次 \`source\`（强烈推荐）**：同一次出题的所有题目必须使用**完全一致的简洁 \`source\` 名**（如 \`"VC·高数极限专项 12-29"\`），KY 收件箱会自动聚合成独立套卷并直达第 1 题开始作答；未填写时 VC 会自动用本次 \`title\` 补齐。
+- **选择题硬约束**：\`options\` 放纯选项内容（**不要写 \`A. \` / \`B. \` 前缀**，KY 会自动渲染圆形选项标）；\`answer\` **必须为单个大写字母 \`"A"\`–\`"D"\`**（严禁把公式文本填进 \`answer\`，否则 KY 无法自动判分）；短选项尽量精炼以便 KY 自动启用 2×2 纸感选项格。VC 的 \`publish_ky_json\` 会校验选择题单字母答案，若误填选项文本且完全匹配某一项会自动映射为字母，否则拒收并提示修正。
+- **分步提示 \`explainSteps\` 硬约束**：必须按渐进思考顺序提供 3–4 步对象数组，推荐标题为 \`[{ h: "考点", md }, { h: "思路", md }, { h: "步骤", md }, { h: "易错点", md }]\`，供 KY「提示下一步」逐条揭示，不要把所有解析糊成一整段 \`explanation\`。
+- **公式规范**：\`stem\`、\`options\`、\`answer\`、\`explainSteps[].md\` 中所有数学表达式一律用 \`$...$\`（行内）或 \`$$...$$\`（独立成行）包裹。
+- 其它字段：\`subject\`（\`calc\`/\`linear\`/\`prob\`）、\`papers\`（\`[1,2,3]\`）、\`chapter\`、\`topic\`、\`difficulty\`（1–5）；去重键：id 或归一化题干，同题重推更丰富解析时会原地刷新解析但不覆盖作答与笔记。
 
 ## 3. wrongbook（错题本）
 - 必填：\`snap.stem\` 或 \`id\`。
@@ -136,7 +139,7 @@ VC 与 KY 通过本机 MCP（Streamable HTTP \`127.0.0.1:18343/mcp\` 与实时�
     name: 'kaoyan-study-engine',
     description:
       '考研数英全科命题研究与备考教练引擎。当用户提到考研、数学一/二/三、英语一/二、六级、出题组卷、真题解析、长难句精读、作文批改、错题诊断、复习规划或估分时使用。按学科护栏输出高质量解析，并优先将英文精读、题库、错题与范文以结构化 JSON 推送到 KY 学习台，长篇规划与复盘存为 Markdown。不要用于非考研的学术论文撰写或软件开发任务。',
-    builtinRevision: 5,
+    builtinRevision: 6,
     loadContent: () =>
       import('./builtinKaoyan.js').then((mod) => ({
         instructions: `${KAOYAN_KY_ROUTING}\n\n${mod.BUILTIN_KAOYAN_INSTRUCTIONS}`,

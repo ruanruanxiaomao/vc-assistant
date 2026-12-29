@@ -5,6 +5,7 @@ import {
   KY_DELIVERABLE_EXT_RE,
   kyHashForModule,
   kyExportSlug,
+  normalizeKyMathPayload,
   normalizeKyReaderPayload,
   normalizeKyRoute,
   resolveKyTargetModule,
@@ -87,10 +88,107 @@ test('normalizeKyReaderPayload validates required fields and keeps en/cn/vocab/s
   )
 })
 
+test('normalizeKyMathPayload validates stems, choice answers, maps option text and fills source', () => {
+  const normalized = normalizeKyMathPayload(
+    [
+      {
+        stem: '求极限 $\\lim_{x\\to 0}\\frac{\\sin x}{x}$',
+        type: 'choice',
+        options: ['A. $0$', 'B. $1$', 'C. $2$', 'D. 不存在'],
+        answer: '$1$',
+        explainSteps: [{ h: '考点', md: '重要极限' }],
+      },
+      {
+        stem: '填空 $2x=4$，求 $x$',
+        type: 'blank',
+        options: [],
+        answer: '2',
+        source: '已有来源',
+        explainSteps: [{ h: '考点', md: '一元一次方程' }],
+      },
+      {
+        stem: '选择题空选项',
+        type: 'choice',
+        options: ['', 'B. $2$', 'C. $3$', 'D. $4$'],
+        answer: '$3$',
+        explainSteps: [{ h: '步骤', md: '直接计算' }],
+      },
+    ],
+    { title: 'VC·极限专项' }
+  )
+  assert.equal(normalized.count, 3)
+  const questions = normalized.payload as Array<Record<string, unknown>>
+  assert.equal(questions[0].answer, 'B')
+  assert.deepEqual(questions[0].options, ['$0$', '$1$', '$2$', '不存在'])
+  assert.equal(questions[0].source, 'VC·极限专项')
+  assert.equal(questions[1].source, '已有来源')
+  assert.equal(questions[2].answer, 'B')
+  assert.deepEqual(questions[2].options, ['$2$', '$3$', '$4$'])
+
+  const spec = normalizeKyMathPayload(
+    {
+      spec: 'ky-next/import/v1',
+      module: 'math',
+      items: [
+        {
+          stem: '题干',
+          type: 'choice',
+          options: ['1', '2'],
+          answer: 'A',
+          explainSteps: [{ h: '考点', md: '测试' }],
+        },
+      ],
+    },
+    { title: '批次' }
+  )
+  const payload = spec.payload as Record<string, unknown>
+  assert.equal((payload.items as Array<Record<string, unknown>>)[0].source, '批次')
+  assert.equal((payload.items as Array<Record<string, unknown>>)[0].answer, 'A')
+
+  assert.throws(() => normalizeKyMathPayload([{ stem: ' ', options: ['1', '2'] }], { title: 'x' }), /stem/)
+  assert.throws(
+    () =>
+      normalizeKyMathPayload(
+        [{ stem: 'q', type: 'choice', options: ['1', '2'], answer: 'E', explainSteps: ['步骤'] }],
+        { title: 'x' }
+      ),
+    /answer/
+  )
+  assert.throws(
+    () =>
+      normalizeKyMathPayload(
+        [{ stem: 'q', type: 'choice', options: ['1', '2'], answer: '3', explainSteps: ['步骤'] }],
+        { title: 'x' }
+      ),
+    /answer/
+  )
+  assert.throws(
+    () =>
+      normalizeKyMathPayload(
+        [{ stem: 'q', type: 'choice', options: ['1', '2'], answer: 'A' }],
+        { title: 'x' }
+      ),
+    /explainSteps/
+  )
+  assert.throws(
+    () =>
+      normalizeKyMathPayload(
+        [{ stem: 'q', type: 'blank', answer: ' ', explainSteps: ['步骤'] }],
+        { title: 'x' }
+      ),
+    /answer/
+  )
+})
+
 test('route mapping uses KY real reader routes and normalizes openKyApp routes', () => {
   assert.equal(kyHashForModule('reader', 'art-1'), '#/read/art-1')
   assert.equal(kyHashForModule('reader'), '#/library')
   assert.equal(kyHashForModule('math'), '#/math')
+  assert.equal(kyHashForModule('math', 'm-1'), '#/math?focus=m-1')
+  assert.equal(
+    kyHashForModule('math', 'm-1', 'VC·极限专项'),
+    '#/math?batch=VC%C2%B7%E6%9E%81%E9%99%90%E4%B8%93%E9%A1%B9&focus=m-1'
+  )
   assert.equal(kyHashForModule('generic-json'), '#/md')
   assert.equal(normalizeKyRoute('#/reader'), '#/library')
   assert.equal(normalizeKyRoute('math'), '#/math')
