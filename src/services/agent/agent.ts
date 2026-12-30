@@ -11,7 +11,10 @@ import {
   type OpenAiMessage,
 } from '../api/openai.js'
 import { readServerSentEvents } from '../api/sse.js'
+import { ApiError } from '../api/client.js'
+import { isRetryableApiError } from '../api/errors.js'
 import type { MessageParam, MessageStreamEvent } from '../api/types.js'
+import { MAX_NETWORK_RETRIES, waitForNetworkAndBackoff } from '../chat/streamHelpers.js'
 import { throwIfAborted } from '../../utils/abort.js'
 import { executeAgentTool, getAgentTools, type AgentToolContext } from './tools.js'
 import { setAutomationOverlay } from '../systemAccess/automation.js'
@@ -31,6 +34,7 @@ import {
   cacheAgentCheckpoint,
   clearAgentCheckpointCache,
   getCachedAgentCheckpoint,
+  repairCheckpointMessages,
   type StoredAgentCheckpoint,
 } from './checkpoints.js'
 
@@ -504,6 +508,22 @@ const toAgentMessages = (system: string, messages: MessageParam[]): AgentMessage
     content: message.content,
   }))
 
+const lastUserMessageText = (messages: MessageParam[]): string => {
+  for (let index = messages.length - 1; index >= 0; index -= 1) {
+    const message = messages[index]
+    if (message.role !== 'user') {
+      continue
+    }
+    if (typeof message.content === 'string') {
+      return message.content
+    }
+    return message.content
+      .flatMap((block) => (block.type === 'text' ? [block.text] : []))
+      .join('\n')
+  }
+  return ''
+}
+
 export type AgentToolTraceEntry = {
   name: string
   arguments: string
@@ -526,6 +546,8 @@ type AgentStreamConfig = {
   checkpointId?: string
   /** 用户点击“继续生成”时从检查点恢复。 */
   resumeCheckpoint?: boolean
+  /** 用户直接发送新消息时，继承上一条中断回复的检查点并把新消息追加到末尾。 */
+  inheritCheckpointId?: string
   /** 续做时带上上一轮已保存的工具记录。 */
   initialTrace?: AgentToolTraceEntry[]
   /** 仅允许该集合里的工具，用于子智能体等受限执行场景。 */
@@ -541,6 +563,10 @@ type AgentStreamConfig = {
   /** 取出用户在流式中插入的新指令，在下一轮注入。 */
   takeSteering?: () => string[]
   onContextUsage?: (usage: ContextUsage) => void
+  /** 断网挂起/自动重连时的轻量提示；为空表示清除提示。 */
+  onReconnectHint?: (hint: string | undefined) => void
+  /** 检查点已落盘/失效时同步给回复状态，用于展示从断点继续入口。 */
+  onCheckpointSaved?: (saved: boolean) => void
 }
 
 type AgentRequestBody = {
@@ -581,6 +607,8 @@ type AgentStreamSession = {
   todos: AgentTodoItem[]
   todosChanged: boolean
   pendingModelImages: Array<{ dataUrl: string; note: string }>
+  round: number
+  assistantPushed: boolean
 }
 
 type ToolCallDelta = NonNullable<Delta['tool_calls']>[number]
@@ -680,7 +708,7 @@ const buildFullAgentInstructions = (
           ? '- 用户给出 KY 学习台「导出给 VC」的 JSON（附件或工作区路径）并要求导入时，使用 import_ky_bundle；先用 dryRun=true 报告将导入的内容，再按用户确认执行。导入的学习资料落在 workspace/imports/ky-next/ 供 search_study_notes 检索，重复资料原地跳过/更新；词库与错题 SRS 复习统一在 KY 学习台完成。'
           : null,
         hasTool('publish_ky_reader')
-          ? '- 用户要「生成精读 / 外刊精读 / 双语精读发到 KY」时，优先调用 publish_ky_reader 直接产出结构化 paragraphs（每句 en/cn、可选 vocab/syntax），它会校验落盘并通过 MCP 实时推送到 KY 自动打开；不要手写 fields 漂移的 JSON 再用 write_file。其它模块结构化数据用 publish_ky_json。'
+          ? '- 用户要「生成精读 / 外刊精读 / 双语精读发到 KY」时，优先调用 publish_ky_reader 直接产出结构化 paragraphs（每句 en/cn、可选 vocab/syntax），它会校验落盘并通过 MCP 实时推送到 KY 自动打开；不要手写 fields 漂移的 JSON 再用 write_file。若用户要求只显示重难点词，仅把精选难词写入 vocab 并传 vocabMode: "article"。其它模块结构化数据用 publish_ky_json。'
           : '',
         hasTool('publish_ky_json')
           ? '- 用户要求「出数学题 / 组一套专项练习发到 KY」时，按 ky-schemas.md 的 math 规范产出带统一 source、单字母 answer 与 3–4 步 explainSteps 的 JSON，调用 publish_ky_json({ title, json, targetModule: "math" }) 直送 KY，KY 将自动打开本次套卷并定位到第 1 题。'
@@ -759,18 +787,25 @@ ${hasTool('read_skill') ? '- 技能目录中的 name/description 用于判断是
 ${buildFullAgentInstructions(fullAgent, hasTool, pickTools)}
 - 完成任务后再给出最终回答；不要声称执行了实际没有执行的操作。`
 
-const loadResumeCheckpoint = async (config: AgentStreamConfig) => {
-  if (!config.resumeCheckpoint || !config.checkpointId) {
-    return undefined
-  }
-  const cached = getCachedAgentCheckpoint(config.checkpointId)
+const loadCheckpointById = async (id: string) => {
+  const cached = getCachedAgentCheckpoint(id)
   if (cached) {
     return cached
   }
-  return loadAgentCheckpointRecord(config.checkpointId).catch((error: unknown) => {
+  return loadAgentCheckpointRecord(id).catch((error: unknown) => {
     reportStorageError('loadAgentCheckpoint')(error)
     return undefined
   })
+}
+
+const loadResumeCheckpoint = async (config: AgentStreamConfig) => {
+  if (config.inheritCheckpointId) {
+    return loadCheckpointById(config.inheritCheckpointId)
+  }
+  if (!config.resumeCheckpoint || !config.checkpointId) {
+    return undefined
+  }
+  return loadCheckpointById(config.checkpointId)
 }
 
 const createStreamState = (nextIndex: number): AgentStreamState => ({
@@ -816,10 +851,22 @@ const createAgentSession = async (
     body
   )
   const checkpoint = await loadResumeCheckpoint(config)
+  if (checkpoint) {
+    if (config.inheritCheckpointId) {
+      await discardAgentCheckpoint(config.inheritCheckpointId)
+    }
+    config.onCheckpointSaved?.(true)
+  }
   const system = buildAgentSystemPrompt(body.system, fullAgent, hasTool, pickTools)
   const messages: AgentMessage[] = checkpoint
-    ? [...checkpoint.messages]
+    ? [...repairCheckpointMessages(checkpoint.messages)]
     : toAgentMessages(system, body.messages)
+  if (checkpoint && config.inheritCheckpointId) {
+    const inheritedUserText = lastUserMessageText(body.messages).trim()
+    if (inheritedUserText) {
+      messages.push({ role: 'user', content: inheritedUserText })
+    }
+  }
   const pendingModelImages: AgentStreamSession['pendingModelImages'] = []
   const session: AgentStreamSession = {
     config,
@@ -838,6 +885,8 @@ const createAgentSession = async (
     todos: [...(config.initialTodos ?? [])],
     todosChanged: false,
     pendingModelImages,
+    round: 0,
+    assistantPushed: false,
   }
   session.runtimeContext = {
     ...session.runtimeContext,
@@ -921,7 +970,16 @@ const requestAgentCompletion = async (
   })
   if (!response.ok) {
     const raw = await response.text()
-    throw new Error(raw || `HTTP ${response.status}`)
+    let message = raw || `HTTP ${response.status}`
+    try {
+      const payload = JSON.parse(raw) as { error?: { message?: unknown } }
+      if (typeof payload.error?.message === 'string') {
+        message = payload.error.message
+      }
+    } catch {
+      // 非 JSON 错误响应直接保留原文。
+    }
+    throw new ApiError('http', message, response.status)
   }
   return response
 }
@@ -958,7 +1016,10 @@ function* emitAssistantText(state: AgentStreamState, text: string): Generator<Me
   if (state.assistantText.length - state.lastRepetitionCheck >= 400) {
     state.lastRepetitionCheck = state.assistantText.length
     if (isDegenerateRepetition(state.assistantText)) {
-      throw new Error('检测到模型复读，已中止本轮生成。请重试，或换一个模型/关闭联网搜索后再试。')
+      throw new ApiError(
+        'protocol',
+        '检测到模型复读，已中止本轮生成。请重试，或换一个模型/关闭联网搜索后再试。'
+      )
     }
   }
   if (state.textIndex === null) {
@@ -1039,7 +1100,7 @@ async function* readAssistantResponse(
   if (!response.body || !contentType.includes('text/event-stream')) {
     const payload = (await response.json()) as ChatChunk
     if (payload.error?.message) {
-      throw new Error(payload.error.message)
+      throw new ApiError('stream', payload.error.message)
     }
     state.lastUsage = toMessageUsage(payload.usage) ?? state.lastUsage
     yield* applyChoice(state, payload.choices?.[0], round, true)
@@ -1057,7 +1118,7 @@ async function* readAssistantResponse(
       continue
     }
     if (payload.error?.message) {
-      throw new Error(payload.error.message)
+      throw new ApiError('stream', payload.error.message)
     }
     state.lastUsage = toMessageUsage(payload.usage) ?? state.lastUsage
     yield* applyChoice(state, payload.choices?.[0], round)
@@ -1077,14 +1138,13 @@ async function* streamAssistantRound(
   if (state.textIndex !== null) {
     yield { type: 'content_block_stop', index: state.textIndex }
   }
-  if (
-    !state.sawDone &&
-    !state.finishReason &&
-    state.toolCalls.size === 0 &&
-    !state.assistantText &&
-    !state.assistantReasoning
-  ) {
-    throw new Error('Empty agent response')
+  if (!state.sawDone && !state.finishReason) {
+    throw new ApiError(
+      'interrupted',
+      state.assistantText || state.assistantReasoning || state.toolCalls.size > 0
+        ? 'Agent stream interrupted'
+        : 'Empty agent response'
+    )
   }
   return [...state.toolCalls.values()].filter((call) => call.id && call.function.name)
 }
@@ -1162,6 +1222,56 @@ const appendPendingModelImages = (
   })
 }
 
+const normalizeToolArgs = (value: unknown): unknown => {
+  if (Array.isArray(value)) {
+    return value.map(normalizeToolArgs)
+  }
+  if (value && typeof value === 'object') {
+    return Object.fromEntries(
+      Object.entries(value as Record<string, unknown>)
+        .sort(([left], [right]) => left.localeCompare(right))
+        .map(([key, item]) => [key, normalizeToolArgs(item)])
+    )
+  }
+  return value
+}
+
+const toolCallSignature = (call: ToolCall) => {
+  let args = call.function.arguments.trim()
+  try {
+    args = JSON.stringify(normalizeToolArgs(JSON.parse(args)))
+  } catch {
+    // 非 JSON 参数按原文比较。
+  }
+  return `${call.function.name}:${args}`
+}
+
+type CheckpointReason = NonNullable<StoredAgentCheckpoint['reason']>
+
+/** 每步工具执行前后都会落盘的检查点，既是断点也是写前日志（Write-Ahead）。 */
+const persistAgentCheckpoint = async (
+  session: AgentStreamSession,
+  reason: CheckpointReason,
+  inFlightTool?: StoredAgentCheckpoint['inFlightTool']
+) => {
+  const { config, messages, state } = session
+  if (!config.checkpointId) {
+    return
+  }
+  const record: AgentCheckpoint = {
+    id: config.checkpointId,
+    messages: [...messages],
+    nextIndex: state.nextIndex,
+    updatedAt: Date.now(),
+    round: session.round,
+    reason,
+    inFlightTool,
+  }
+  cacheAgentCheckpoint(record)
+  config.onCheckpointSaved?.(true)
+  await saveAgentCheckpointRecord(record).catch(reportStorageError('saveAgentCheckpoint'))
+}
+
 async function* runRoundToolCalls(
   session: AgentStreamSession,
   calls: ToolCall[]
@@ -1169,6 +1279,12 @@ async function* runRoundToolCalls(
   const { config, signal, messages, trace, runtimeContext, pendingModelImages, state } = session
   for (const call of calls) {
     const index = state.nextIndex++
+    await persistAgentCheckpoint(session, 'in_progress', {
+      id: call.id,
+      name: call.function.name,
+      arguments: call.function.arguments,
+      startedAt: Date.now(),
+    })
     const { result, failed } = yield* runToolCall(call, index, runtimeContext, signal)
     messages.push({
       role: 'tool',
@@ -1187,21 +1303,13 @@ async function* runRoundToolCalls(
       trace.shift()
     }
     config.onAgentTrace?.([...trace])
+    await persistAgentCheckpoint(session, 'in_progress')
   }
 }
 
 async function* finishMaxRounds(session: AgentStreamSession): AsyncGenerator<MessageStreamEvent> {
-  const { config, messages, state } = session
-  if (config.checkpointId) {
-    const record: AgentCheckpoint = {
-      id: config.checkpointId,
-      messages: [...messages],
-      nextIndex: state.nextIndex,
-      updatedAt: Date.now(),
-    }
-    cacheAgentCheckpoint(record)
-    await saveAgentCheckpointRecord(record).catch(reportStorageError('saveAgentCheckpoint'))
-  }
+  const { state } = session
+  await persistAgentCheckpoint(session, 'max_rounds')
   const index = state.nextIndex++
   yield {
     type: 'content_block_start',
@@ -1226,47 +1334,126 @@ export async function* streamAgentChat(
 ): AsyncGenerator<MessageStreamEvent> {
   throwIfAborted(signal)
   const session = await createAgentSession(config, body, toolContext, signal)
+  const initialMessageCount = session.messages.length
   let started = false
   let finalStopReason: 'end_turn' | 'max_tokens' = 'end_turn'
+  let lastToolRoundSignature = ''
+  let repeatedToolRounds = 0
 
-  yield {
-    type: 'message_start',
-    message: { id: '', model: config.model },
-  }
-  started = true
+  try {
+    yield {
+      type: 'message_start',
+      message: { id: '', model: config.model },
+    }
+    started = true
 
-  for (let round = 0; round < session.maxRounds; round += 1) {
-    const requestMessages = prepareRoundMessages(session, round)
-    const response = await requestAgentCompletion(session, requestMessages)
-    resetRoundState(session.state)
-    const calls = yield* streamAssistantRound(session.state, response, round, signal)
-    if (calls.length === 0 || session.state.finishReason !== 'tool_calls') {
-      if (config.checkpointId) {
-        await discardAgentCheckpoint(config.checkpointId)
+    for (let round = 0; round < session.maxRounds; round += 1) {
+      session.round = round
+      session.assistantPushed = false
+      const requestMessages = prepareRoundMessages(session, round)
+      const roundStartIndex = session.state.nextIndex
+      let calls: ToolCall[] = []
+      let networkAttempt = 0
+      for (;;) {
+        resetRoundState(session.state)
+        session.state.nextIndex = roundStartIndex
+        try {
+          const response = await requestAgentCompletion(session, requestMessages)
+          calls = yield* streamAssistantRound(session.state, response, round, signal)
+          config.onReconnectHint?.(undefined)
+          break
+        } catch (error) {
+          if (signal.aborted || error instanceof ContextLimitExceededError) {
+            throw error
+          }
+          const hasVisibleOutput =
+            session.state.assistantText.length > 0 || session.state.toolCalls.size > 0
+          if (
+            hasVisibleOutput ||
+            networkAttempt >= MAX_NETWORK_RETRIES ||
+            !isRetryableApiError(error)
+          ) {
+            config.onReconnectHint?.(undefined)
+            throw error
+          }
+          // 本轮尚无正文/工具调用：重试复用起始索引，新的块会替换未关闭的思考块。
+          await waitForNetworkAndBackoff(networkAttempt, signal, config.onReconnectHint)
+          config.onReconnectHint?.(undefined)
+          if (signal.aborted) {
+            throw error
+          }
+          networkAttempt += 1
+        }
       }
-      break
+      if (calls.length === 0 || session.state.finishReason !== 'tool_calls') {
+        if (config.checkpointId) {
+          await discardAgentCheckpoint(config.checkpointId)
+          config.onCheckpointSaved?.(false)
+        }
+        break
+      }
+      const roundSignature = calls.map(toolCallSignature).join('|')
+      if (roundSignature === lastToolRoundSignature) {
+        repeatedToolRounds += 1
+      } else {
+        lastToolRoundSignature = roundSignature
+        repeatedToolRounds = 1
+      }
+      if (repeatedToolRounds >= 3) {
+        repeatedToolRounds = 0
+        lastToolRoundSignature = ''
+        if (session.state.assistantText.trim()) {
+          session.messages.push({ role: 'assistant', content: session.state.assistantText })
+          session.assistantPushed = true
+        }
+        session.messages.push({
+          role: 'system',
+          content: '检测到连续 3 次重复调用相同工具与参数，请更换策略或直接向用户说明阻塞原因',
+        })
+        if (Number.isFinite(session.maxRounds) && round === session.maxRounds - 1) {
+          finalStopReason = 'max_tokens'
+          yield* finishMaxRounds(session)
+        } else if (config.checkpointId) {
+          await persistAgentCheckpoint(session, 'in_progress')
+        }
+        continue
+      }
+      session.messages.push({
+        role: 'assistant',
+        content: session.state.assistantText || null,
+        tool_calls: calls,
+      })
+      session.assistantPushed = true
+      yield* runRoundToolCalls(session, calls)
+      if (Number.isFinite(session.maxRounds) && round === session.maxRounds - 1) {
+        finalStopReason = 'max_tokens'
+        yield* finishMaxRounds(session)
+      }
     }
-    session.messages.push({
-      role: 'assistant',
-      content: session.state.assistantText || null,
-      tool_calls: calls,
-    })
-    yield* runRoundToolCalls(session, calls)
-    if (Number.isFinite(session.maxRounds) && round === session.maxRounds - 1) {
-      finalStopReason = 'max_tokens'
-      yield* finishMaxRounds(session)
-    }
-  }
 
-  if (!started) {
-    throw new Error('Agent stream did not start')
+    if (!started) {
+      throw new Error('Agent stream did not start')
+    }
+    yield {
+      type: 'message_delta',
+      delta: { stop_reason: finalStopReason, stop_sequence: null },
+      usage: session.state.lastUsage,
+    }
+    yield { type: 'message_stop' }
+  } catch (error) {
+    if (config.checkpointId) {
+      const partialText = !session.assistantPushed ? session.state.assistantText.trim() : ''
+      if (partialText) {
+        session.messages.push({ role: 'assistant', content: partialText })
+      }
+      const hasProgress = session.messages.length > initialMessageCount || Boolean(partialText)
+      if (hasProgress) {
+        await persistAgentCheckpoint(session, signal.aborted ? 'stopped' : 'interrupted')
+      }
+    }
+    throw error
+  } finally {
+    config.onReconnectHint?.(undefined)
+    void setAutomationOverlay('')
   }
-  yield {
-    type: 'message_delta',
-    delta: { stop_reason: finalStopReason, stop_sequence: null },
-    usage: session.state.lastUsage,
-  }
-  yield { type: 'message_stop' }
-  // 任务结束收起悬浮步骤条与停止按钮；异常/中止路径由 10 分钟安全兜底处理。
-  void setAutomationOverlay('')
 }

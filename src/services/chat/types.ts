@@ -127,6 +127,10 @@ export type AssistantMessage = MessageBranch & {
   latestReminder?: string
   /** 是否允许作为续写前缀；仍需满足回复状态与内容限制。 */
   prefix: boolean
+  /** 断网挂起或自动重连时的轻量状态提示；结束后清除，不进入持久分支判断。 */
+  reconnectHint?: string
+  /** Agent 是否保留了可恢复的工具检查点（中断后用于续写/继续按钮提示）。 */
+  hasCheckpoint?: boolean
   status: ReplyStatus
   /** 可识别的内容块按接收顺序排列；续写产生的块追加在已有块之后 */
   blocks: ReplyBlock[]

@@ -1,3 +1,5 @@
+import { ApiError } from './apiError.js'
+
 /**
  * SSE（text/event-stream）解析，按 WHATWG 规范实现：
  * https://html.spec.whatwg.org/multipage/server-sent-events.html#event-stream-interpretation
@@ -104,20 +106,52 @@ export class ServerSentEventDecoder {
  */
 export async function* readServerSentEvents(
   stream: ReadableStream<Uint8Array>,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  options?: { idleTimeoutMs?: number }
 ): AsyncGenerator<ServerSentEvent> {
+  const idleTimeoutMs = options?.idleTimeoutMs ?? 45_000
   const reader = stream.getReader()
   const onAbort = () => {
     reader.cancel(signal?.reason).catch(() => {})
   }
   signal?.addEventListener('abort', onAbort, { once: true })
+  let idleTimer: ReturnType<typeof setTimeout> | null = null
+  const clearIdleTimer = () => {
+    if (idleTimer !== null) {
+      clearTimeout(idleTimer)
+      idleTimer = null
+    }
+  }
+  const readNext = () => {
+    if (idleTimeoutMs <= 0) {
+      return reader.read()
+    }
+    return new Promise<ReadableStreamReadResult<Uint8Array>>((resolve, reject) => {
+      idleTimer = setTimeout(() => {
+        idleTimer = null
+        const timeout = new ApiError('interrupted', 'stream idle timeout')
+        reader.cancel(timeout).catch(() => {})
+        reject(timeout)
+      }, idleTimeoutMs)
+      reader.read().then(
+        (result) => {
+          clearIdleTimer()
+          resolve(result)
+        },
+        (error: unknown) => {
+          clearIdleTimer()
+          reject(error)
+        }
+      )
+    })
+  }
   // TextDecoder 默认会去掉开头的 BOM；stream: true 保证多字节字符跨分片时不被截断
   const textDecoder = new TextDecoder()
   const decoder = new ServerSentEventDecoder()
   let finished = false
   try {
     for (;;) {
-      const { done, value } = await reader.read()
+      const { done, value } = await readNext()
       if (done) {
         finished = true
         yield* decoder.push(textDecoder.decode())
@@ -127,6 +161,7 @@ export async function* readServerSentEvents(
       yield* decoder.push(textDecoder.decode(value, { stream: true }))
     }
   } finally {
+    clearIdleTimer()
     signal?.removeEventListener('abort', onAbort)
     if (!finished) {
       reader.cancel().catch(() => {})

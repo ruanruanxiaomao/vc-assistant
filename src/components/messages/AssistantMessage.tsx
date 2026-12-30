@@ -86,6 +86,10 @@ export const AssistantMessage = memo(function AssistantMessage({
   const view = useReplyView(message, streaming, thinkingVisible)
   const panelEntry = useSearchPanel((state) => state.entry)
   const notice = streaming ? null : describeReply(message)
+  const reconnectHint =
+    message.status === 'pending' || message.status === 'streaming'
+      ? message.reconnectHint
+      : undefined
   // 安全拒绝：已下发的思考与正文按协议丢弃，只显示模板答复。
   const refused = message.stopReason === 'refusal'
   const answer = refused ? null : view.answer
@@ -241,6 +245,12 @@ export const AssistantMessage = memo(function AssistantMessage({
             ))}
           </div>
         ) : null}
+        {reconnectHint ? (
+          <div className={styles.reconnectHint} role="status" aria-live="polite">
+            <span className={styles.reconnectDot} aria-hidden="true" />
+            <span>{reconnectHint}</span>
+          </div>
+        ) : null}
         {notice?.presentation === 'response' ? (
           <Markdown
             className="ds-assistant-message-main-content"
@@ -376,18 +386,23 @@ export const AssistantMessage = memo(function AssistantMessage({
               </div>
             ) : null}
             {isLast && canContinueReply(message) ? (
-              <Button
-                variant="outlined"
-                size="s"
-                className={styles.continueButton}
-                disabled={busy}
-                onClick={() => {
-                  stopReadAloud()
-                  continueReply(sessionId, message.id)
-                }}
-              >
-                {t('continueGenerating')}
-              </Button>
+              <div className={styles.continueGroup}>
+                {message.status === 'error' && message.hasCheckpoint ? (
+                  <span className={styles.continueHint}>已保留工具进度</span>
+                ) : null}
+                <Button
+                  variant="outlined"
+                  size="s"
+                  className={styles.continueButton}
+                  disabled={busy}
+                  onClick={() => {
+                    stopReadAloud()
+                    continueReply(sessionId, message.id)
+                  }}
+                >
+                  {message.status === 'error' ? '从断点继续' : t('continueGenerating')}
+                </Button>
+              </div>
             ) : null}
           </div>
         )}

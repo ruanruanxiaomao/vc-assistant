@@ -138,6 +138,25 @@
   }
 }
 
+.reconnectHint {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-top: 8px;
+  color: var(--text-muted);
+  font-size: 12.5px;
+  line-height: 18px;
+}
+
+.reconnectDot {
+  width: 6px;
+  height: 6px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background-color: currentColor;
+  animation: waiting-wave 1.25s ease-in-out infinite;
+}
+
 .notice {
   display: flex;
   align-items: flex-start;
@@ -236,8 +255,20 @@
   }
 }
 
-.continueButton {
+.continueGroup {
+  display: flex;
+  align-items: center;
+  gap: 8px;
   margin-left: auto;
+}
+
+.continueHint {
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.continueButton {
+  margin-left: 0;
 }
 
 .summary {

@@ -229,6 +229,7 @@ export const normalizeKyRoute = (route?: string): string => {
 type RawRecord = Record<string, unknown>
 
 const nonEmptyString = (value: unknown): string => (typeof value === 'string' ? value.trim() : '')
+const READER_VOCAB_MODES = new Set(['article', 'smart', 'weak', 'all', 'off'])
 
 /**
  * 归一化并校验 publish_ky_reader 入参，输出符合 KY Article 规范的文章对象。
@@ -268,6 +269,12 @@ export const normalizeKyReaderPayload = (raw: RawRecord): RawRecord => {
   if (!paragraphs.length) {
     throw new Error('publish_ky_reader 没有可导入的英文句子（每句 en 不能为空）')
   }
+  const rawVocabMode = nonEmptyString(raw.vocabMode).toLowerCase()
+  if (rawVocabMode && !READER_VOCAB_MODES.has(rawVocabMode)) {
+    throw new Error(
+      `publish_ky_reader 的 vocabMode 必须为 article / smart / weak / all / off 之一，当前为「${rawVocabMode}」`
+    )
+  }
   const source = nonEmptyString(raw.source) || nonEmptyString(raw.footer)
   return {
     headline,
@@ -275,6 +282,7 @@ export const normalizeKyReaderPayload = (raw: RawRecord): RawRecord => {
     category: nonEmptyString(raw.category) || 'intensive',
     ...(source ? { footer: source } : {}),
     ...(nonEmptyString(raw.tagline) ? { tagline: nonEmptyString(raw.tagline) } : {}),
+    ...(rawVocabMode ? { vocabMode: rawVocabMode } : {}),
     ...(Array.isArray(raw.quiz) || isRecord(raw.quiz) ? { quiz: raw.quiz } : {}),
     paragraphs,
   }

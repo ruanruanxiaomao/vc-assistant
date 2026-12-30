@@ -268,8 +268,8 @@ test('html-design-craft lazy loads palettes, layouts and motion references', asy
   assert.ok(vocabReader.includes('relatedTracked'))
   assert.ok(vocabReader.includes('altLemmas'))
   assert.equal(skill.builtinRevision, 5)
-  assert.equal(BUILTIN_SKILLS.find((item) => item.name === 'kaoyan-study-engine')?.builtinRevision, 6)
-  assert.equal(BUILTIN_SKILLS.find((item) => item.name === 'ky-study-bridge')?.builtinRevision, 4)
+  assert.equal(BUILTIN_SKILLS.find((item) => item.name === 'kaoyan-study-engine')?.builtinRevision, 8)
+  assert.equal(BUILTIN_SKILLS.find((item) => item.name === 'ky-study-bridge')?.builtinRevision, 5)
   assert.ok(!('references/skeleton.html' in content.extraFiles))
 })
 

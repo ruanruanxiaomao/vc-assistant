@@ -18,6 +18,7 @@ export type Request = {
   question: UserMessage
   prefix?: AssistantMessage
   selectedSkills?: string[]
+  inheritCheckpointId?: string
 }
 
 /**
@@ -80,6 +81,7 @@ const refreshRequest = (sessionId: string, request: Request): Request => {
     question: pick(request.question),
     prefix: request.prefix,
     selectedSkills: request.selectedSkills,
+    inheritCheckpointId: request.inheritCheckpointId,
   }
 }
 
@@ -159,6 +161,7 @@ export const prepareFiles = async (sessionId: string, request: Request, signal: 
     question: resolve(request.question),
     prefix: request.prefix,
     selectedSkills: request.selectedSkills,
+    inheritCheckpointId: request.inheritCheckpointId,
   }
 }
 

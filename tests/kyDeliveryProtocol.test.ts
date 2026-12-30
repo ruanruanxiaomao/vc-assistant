@@ -75,6 +75,7 @@ test('normalizeKyReaderPayload validates required fields and keeps en/cn/vocab/s
   assert.equal(normalized.headline, 'The Listening City')
   assert.equal(normalized.footer, 'The Economist')
   assert.equal(normalized.category, 'intensive')
+  assert.equal(normalized.vocabMode, undefined)
   const paragraphs = normalized.paragraphs as Array<Array<Record<string, unknown>>>
   assert.equal(paragraphs.length, 2)
   assert.equal(paragraphs[0].length, 1)
@@ -85,6 +86,18 @@ test('normalizeKyReaderPayload validates required fields and keeps en/cn/vocab/s
   assert.throws(
     () => normalizeKyReaderPayload({ headline: 'H', paragraphs: [[{ en: ' ', cn: '无' }]] }),
     /en 不能为空/
+  )
+  for (const mode of ['article', 'smart', 'weak', 'all', 'off']) {
+    const out = normalizeKyReaderPayload({ headline: 'H', paragraphs: [['A sentence.']], vocabMode: mode })
+    assert.equal(out.vocabMode, mode)
+  }
+  assert.equal(
+    normalizeKyReaderPayload({ headline: 'H', paragraphs: [['A sentence.']], vocabMode: ' ARTICLE ' }).vocabMode,
+    'article'
+  )
+  assert.throws(
+    () => normalizeKyReaderPayload({ headline: 'H', paragraphs: [['A sentence.']], vocabMode: 'bogus' }),
+    /vocabMode/
   )
 })
 

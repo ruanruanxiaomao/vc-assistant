@@ -53,6 +53,11 @@ export const knowledgeTools: AgentToolDefinition[] = [
           },
         },
       },
+      vocabMode: {
+        type: 'string',
+        description:
+          'Optional default vocabulary highlight mode when KY opens this article: "article" (show ONLY VC-annotated difficult/key words in sent.vocab and hide KY builtin dict) | "smart" (unmastered builtin + article) | "weak" (wrong/fav/due only) | "all" | "off". Set to "article" when the user asks to only annotate/show difficult or key words.',
+      },
       autoPush: { type: 'boolean', description: 'Push to KY immediately after saving (default true)' },
     },
     ['headline', 'paragraphs']

@@ -167,6 +167,7 @@ export const runKyTools = async (execution: ToolExecution): Promise<string | und
         ...(args.deck ? { deck: args.deck } : {}),
         ...(args.category ? { category: args.category } : {}),
         ...(args.source ? { source: args.source } : {}),
+        ...(args.vocabMode ? { vocabMode: args.vocabMode } : {}),
         paragraphs: rawParagraphs,
       })
       const path = normalizeWorkspacePath(

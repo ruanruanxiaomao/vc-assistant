@@ -151,7 +151,7 @@ export const requestNativeChatStream = async (
       const status = Number(data.status ?? 0)
       fail(
         new ApiError(
-          status >= 400 ? 'http' : 'stream',
+          status >= 400 ? 'http' : status === 0 ? 'network' : 'stream',
           String(data.message ?? 'Native streaming request failed'),
           status || undefined
         )

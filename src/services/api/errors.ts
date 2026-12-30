@@ -38,7 +38,10 @@ export const classifyApiError = (error: unknown): ApiErrorCondition => {
     return 'other'
   }
   if (error.status === undefined) {
-    return error.kind === 'network' ? 'network' : 'other'
+    if (error.kind === 'network' || error.kind === 'interrupted' || error.kind === 'stream') {
+      return 'network'
+    }
+    return 'other'
   }
   return classifyStatus(error.status)
 }

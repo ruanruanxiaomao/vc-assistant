@@ -159,43 +159,65 @@ export const updateReply = (sessionId: string, reply: AssistantMessage) =>
     { skipIndexInvalidation: true }
   )
 
+const persistChains = new Map<string, Promise<void>>()
+
 export const persist = (sessionId: string) => {
   const session = getSession(sessionId)
-  if (session && !session.ephemeral) {
-    unsavedSessions.add(sessionId)
-    if (deletingSessions.has(sessionId)) {
+  if (!session || session.ephemeral) {
+    return
+  }
+  unsavedSessions.add(sessionId)
+  if (deletingSessions.has(sessionId)) {
+    return
+  }
+  const epoch = historyEpoch
+  const run = async () => {
+    if (epoch !== historyEpoch) {
       return
     }
-    const epoch = historyEpoch
+    // 写入前重新取最新快照，避免排队期间的新消息被旧快照覆盖。
+    const latest = getSession(sessionId)
+    if (!latest || latest.ephemeral || deletingSessions.has(sessionId)) {
+      return
+    }
     const files = pendingFiles.get(sessionId)
-    void db
-      .saveSession(session, files)
-      .then(() => {
-        if (epoch !== historyEpoch || !getSession(sessionId)) {
-          return
-        }
-        if (pendingFiles.get(sessionId) === files) {
-          pendingFiles.delete(sessionId)
-        }
-        if (getSession(sessionId) === session) {
-          unsavedSessions.delete(sessionId)
-          set((state) => ({
-            sessionSaveErrors: Object.fromEntries(
-              Object.entries(state.sessionSaveErrors).filter(([id]) => id !== sessionId)
-            ),
-          }))
-          trimSessionCache()
-        }
-      })
-      .catch((error: unknown) => {
-        db.reportStorageError('save session')(error)
-        if (epoch === historyEpoch && getSession(sessionId)) {
-          set((state) => ({
-            sessionSaveErrors: { ...state.sessionSaveErrors, [sessionId]: true },
-          }))
-        }
-      })
+    try {
+      await db.saveSession(latest, files)
+    } catch (error) {
+      db.reportStorageError('save session')(error)
+      if (epoch === historyEpoch && getSession(sessionId)) {
+        set((state) => ({
+          sessionSaveErrors: { ...state.sessionSaveErrors, [sessionId]: true },
+        }))
+      }
+      return
+    }
+    if (epoch !== historyEpoch || !getSession(sessionId)) {
+      return
+    }
+    if (pendingFiles.get(sessionId) === files) {
+      pendingFiles.delete(sessionId)
+    }
+    if (getSession(sessionId) === latest) {
+      unsavedSessions.delete(sessionId)
+      set((state) => ({
+        sessionSaveErrors: Object.fromEntries(
+          Object.entries(state.sessionSaveErrors).filter(([id]) => id !== sessionId)
+        ),
+      }))
+      trimSessionCache()
+    }
   }
+  const previous = persistChains.get(sessionId) ?? Promise.resolve()
+  const next = previous.then(run, run).catch((error: unknown) => {
+    db.reportStorageError('save session')(error)
+  })
+  persistChains.set(sessionId, next)
+  void next.then(() => {
+    if (persistChains.get(sessionId) === next) {
+      persistChains.delete(sessionId)
+    }
+  })
 }
 
 export const retrySaveSessions = () => {

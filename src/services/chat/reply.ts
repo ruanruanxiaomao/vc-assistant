@@ -84,11 +84,17 @@ export const applyEvent = (
     case 'message_start':
       return { ...next, usage: event.message.usage ?? next.usage }
     case 'content_block_start': {
-      blockIndexes.delete(event.index)
+      const openIndex = blockIndexes.get(event.index)
       const block = toReplyBlock(event.content_block, now)
       if (!block) {
         // 客户端工具内容不保存；未完成的工具往返也不能作为续写前缀。
         return event.content_block.type === 'tool_use' ? { ...next, prefix: false } : next
+      }
+      if (openIndex !== undefined) {
+        // 同一索引重新开始（如断线重连回滚未关闭的思考块）时替换旧块，避免重复内容。
+        const blocks = [...next.blocks]
+        blocks[openIndex] = block
+        return { ...next, blocks }
       }
       blockIndexes.set(event.index, next.blocks.length)
       return { ...next, blocks: [...next.blocks, block] }
@@ -152,6 +158,7 @@ export const settleReply = (
   ...reply,
   status,
   error,
+  reconnectHint: undefined,
   blocks: reply.blocks.flatMap((block): ReplyBlock[] => {
     if (reply.stopReason === 'refusal' && (block.type === 'thinking' || block.type === 'text')) {
       return []
@@ -169,10 +176,8 @@ export const getReplyText = (reply: AssistantMessage) =>
   )
 
 /**
- * 只有正常达到输出上限或被停止的回复可续写，报错回复不能续写。
- * 末条限制由调用方判断，拒绝和客户端工具调用不能续写。
- * 本轮含服务端工具调用或结果（含 READ_LINK 和孤立结果块）的回复不能续写。
- * 服务端模板提示不能作为续写前缀。
+ * 正常达到输出上限、被停止，或带断点/正文的中断报错回复可续写；
+ * upload/context 错误与拒绝、服务端工具块、模板提示仍不可续写。
  */
 export const canContinueReply = (reply: AssistantMessage): boolean => {
   if (
@@ -189,17 +194,24 @@ export const canContinueReply = (reply: AssistantMessage): boolean => {
   ) {
     return false
   }
+  if (reply.status === 'error') {
+    return (
+      reply.error?.kind !== 'upload' &&
+      reply.error?.kind !== 'context' &&
+      (Boolean(reply.hasCheckpoint) || getReplyText(reply).length > 0)
+    )
+  }
   return (
     reply.status === 'stopped' || (reply.status === 'done' && reply.stopReason === 'max_tokens')
   )
 }
 
 /**
- * 已结束或停止的回复才放进上下文；被安全拒绝的轮次不回传。
- * 被中途停止的回答即使没有正文，也可能已经有工具调用/结果，需要保留这些上下文。
+ * 已结束、停止或带有效进度的报错回复放进上下文；被安全拒绝的轮次不回传。
+ * 中断轮次即使没有正文，也可能已有工具调用、检查点或思考线索，需要保留这些上下文。
  */
 const hasContextContent = (message: AssistantMessage) => {
-  if (getReplyText(message)) {
+  if (getReplyText(message) || message.hasCheckpoint) {
     return true
   }
   if (message.agentTrace?.length || message.fileChanges?.length) {
@@ -207,7 +219,7 @@ const hasContextContent = (message: AssistantMessage) => {
   }
   return message.blocks.some(
     (block) =>
-      (block.type === 'thinking' && block.kind === 'tool') ||
+      (block.type === 'thinking' && (block.kind === 'tool' || block.thinking.trim().length > 0)) ||
       block.type === 'server_tool_use' ||
       block.type === 'web_search_tool_result' ||
       block.type === 'web_fetch_tool_result'
@@ -216,7 +228,9 @@ const hasContextContent = (message: AssistantMessage) => {
 
 const isUsableReply = (message: Message): message is AssistantMessage =>
   message.role === 'assistant' &&
-  (message.status === 'done' || message.status === 'stopped') &&
+  (message.status === 'done' ||
+    message.status === 'stopped' ||
+    (message.status === 'error' && hasContextContent(message))) &&
   message.stopReason !== 'refusal' &&
   !message.blocks.some((block) => block.type === 'text' && block.isTemplate) &&
   hasContextContent(message)
@@ -305,6 +319,29 @@ const toAssistantParam = (
   const trace = formatAgentTrace(message.agentTrace)
   if (trace) {
     content.push({ type: 'text', text: `【本轮工具调用记录】\n${trace}` })
+  }
+  if (
+    message.status === 'error' &&
+    !content.some((block) => block.type === 'text' && block.text.trim())
+  ) {
+    const reasoning = [...blocks]
+      .reverse()
+      .find(
+        (block) =>
+          block.type === 'thinking' && block.kind !== 'tool' && block.thinking.trim().length > 0
+      )
+    if (reasoning && reasoning.type === 'thinking') {
+      content.push({
+        type: 'text',
+        text: `【中断前最后一段思考摘要】\n${reasoning.thinking.trim().slice(-1_200)}`,
+      })
+    }
+  }
+  if (message.status === 'error') {
+    content.push({
+      type: 'text',
+      text: '[上一轮回复因网络/服务中断未完成；以上记录中的工具调用和文件改动已经发生，请直接基于现有进展继续，不要重复已完成步骤。]',
+    })
   }
   if (message.participantName) {
     content.unshift({ type: 'text', text: `[${message.participantName}]` })

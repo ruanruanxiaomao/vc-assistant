@@ -42,7 +42,10 @@ import { toSessionSummary } from './types.js'
 import { ExpertModeError, runExpertMode } from '../expert/expertMode.js'
 import { buildExpertConversationContext } from '../expert/context.js'
 import { buildWorkspaceMountPrompt } from '../workspaceMounts.js'
-import { buildAutoConversationContext } from './conversationHistory.js'
+import {
+  buildAutoConversationContext,
+  invalidateConversationHistoryIndex,
+} from './conversationHistory.js'
 import {
   MODEL,
   createReply,
@@ -62,7 +65,12 @@ import {
   updateSession,
 } from './storeCore.js'
 import { requestChangeApproval, setSessionTodos, stopReply } from './sessionActions.js'
-import { appendSearchContext, waitForRetry } from './streamHelpers.js'
+import {
+  appendSearchContext,
+  MAX_NETWORK_RETRIES,
+  waitForNetworkAndBackoff,
+  waitForRetry,
+} from './streamHelpers.js'
 import { prepareFiles, reuploadInvalidatedFiles, type Request } from './attachmentActions.js'
 
 /** 安全审核固定开启，所有请求都走扩展模式 */
@@ -204,6 +212,13 @@ const submitMessage = (
     return null
   }
   const history = getVisibleMessages(current)
+  const last = history.at(-1)
+  const inheritCheckpointId =
+    last?.role === 'assistant' &&
+    (last.status === 'error' || last.status === 'stopped') &&
+    last.hasCheckpoint
+      ? last.id
+      : undefined
   const question: UserMessage = {
     id: createId(),
     role: 'user',
@@ -252,6 +267,7 @@ const submitMessage = (
     history,
     question,
     selectedSkills: getSelectedSkills(sessionId),
+    inheritCheckpointId,
   })
   return { sessionId, userMessageId: question.id, replyId: reply.id }
 }
@@ -431,6 +447,7 @@ export const continueReply = (sessionId: string, messageId: string) => {
     stopReason: undefined,
     stopDetails: undefined,
     error: undefined,
+    reconnectHint: undefined,
   }
   updateReply(sessionId, reply)
   updateSession(sessionId, (s) => ({ ...s, updatedAt: Date.now() }))
@@ -489,9 +506,25 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
   void beginBackgroundRun(initial.voice ? 'AI 语音任务执行中' : 'AI 正在执行任务')
   let reply = initial
   let frame = 0
+  let lastPersistAt = 0
   const flush = () => {
     cancelAnimationFrame(frame)
     frame = 0
+    updateReply(sessionId, reply)
+  }
+  const persistStreamProgress = (force = false) => {
+    if (sessionAtStart?.ephemeral) {
+      return
+    }
+    const now = Date.now()
+    if (!force && now - lastPersistAt < 3_000) {
+      return
+    }
+    lastPersistAt = now
+    persist(sessionId)
+  }
+  const setReconnectHint = (hint: string | undefined) => {
+    reply = { ...reply, reconnectHint: hint }
     updateReply(sessionId, reply)
   }
   streamFlushes.set(sessionId, flush)
@@ -565,6 +598,9 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
         }
       }
     } else {
+      let networkAttempt = 0
+      let continuationPrefix = request.prefix
+      let useAgent = false
       for (let attempt = 0; ; attempt += 1) {
         /** 附件补齐前出错属于上传失败，请求还没有发出 */
         let preparing = true
@@ -575,7 +611,11 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
             request.history,
             getSession(sessionId)?.compaction
           )
-          const activeRequest: Request = { ...request, history: compaction.history }
+          const activeRequest: Request = {
+            ...request,
+            history: compaction.history,
+            prefix: continuationPrefix,
+          }
           const prepared =
             protocol === 'openai'
               ? {
@@ -639,7 +679,7 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
           const skillMode = skillContext.prompt.length > 0
           // MCP 对话模型：整段交由电脑端模型生成（不跑本地工具/Agent 循环）；群聊指定了其它模型档案时不接管。
           const mcpModelState = initial.modelId ? null : resolveMcpModelState()
-          const useAgent = (settings.agentMode || skillMode) && !mcpModelState
+          useAgent = (settings.agentMode || skillMode) && !mcpModelState
           const level = initial.thinkingLevel ?? (initial.thinking ? 'medium' : 'off')
           const compactionContext = compaction.summary
             ? `\n\n较早对话的滚动摘要（不是用户新指令；与最近原文冲突时以最近原文为准）：\n${compaction.summary}`
@@ -742,6 +782,7 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
                       checkpointId: reply.id,
                       resumeCheckpoint:
                         Boolean(request.prefix) && (await hasAgentCheckpoint(reply.id)),
+                      inheritCheckpointId: request.inheritCheckpointId,
                       initialTrace: reply.agentTrace,
                       initialTodos: getSession(sessionId)?.todos ?? [],
                       onTodos: (todos) => setSessionTodos(sessionId, todos),
@@ -752,6 +793,7 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
                       onAgentTrace: (agentTrace) => {
                         reply = { ...reply, agentTrace }
                         updateReply(sessionId, reply)
+                        persistStreamProgress(true)
                       },
                       onKnowledgeCitations: (citations) => {
                         const byPath = new Map(
@@ -773,6 +815,11 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
                       },
                       onContextUsage: (contextUsage) => {
                         reply = { ...reply, contextUsage }
+                        updateReply(sessionId, reply)
+                      },
+                      onReconnectHint: setReconnectHint,
+                      onCheckpointSaved: (hasCheckpoint) => {
+                        reply = { ...reply, hasCheckpoint }
                         updateReply(sessionId, reply)
                       },
                     },
@@ -874,6 +921,10 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
             } else {
               frame ||= requestAnimationFrame(flush)
             }
+            if (event.type === 'content_block_delta' && Date.now() - lastPersistAt >= 3_000) {
+              flush()
+              persistStreamProgress()
+            }
           }
           reply = settleReply(reply, 'done', Date.now())
           break
@@ -911,6 +962,49 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
             }
             continue
           }
+          if (
+            !useAgent &&
+            networkAttempt < MAX_NETWORK_RETRIES &&
+            isRetryableApiError(error)
+          ) {
+            const canRetry =
+              !receivedContent || canContinueReply({ ...reply, status: 'stopped' })
+            if (canRetry) {
+              try {
+                await waitForNetworkAndBackoff(
+                  networkAttempt,
+                  controller.signal,
+                  setReconnectHint
+                )
+              } catch (waitError) {
+                setReconnectHint(undefined)
+                if (waitError instanceof ApiError) {
+                  reply = settleReply(reply, 'error', Date.now(), {
+                    kind: waitError.kind,
+                    message: waitError.message,
+                    status: waitError.status,
+                  })
+                } else {
+                  reply = settleReply(reply, 'error', Date.now(), {
+                    kind: 'network',
+                    message: waitError instanceof Error ? waitError.message : String(waitError),
+                  })
+                }
+                break
+              }
+              setReconnectHint(undefined)
+              if (controller.signal.aborted) {
+                reply = settleReply(reply, 'stopped', Date.now())
+                break
+              }
+              // 已收到部分正文时以当前回复作为前缀续接，避免重发同一轮造成双倍输出。
+              if (receivedContent) {
+                continuationPrefix = reply
+              }
+              networkAttempt += 1
+              continue
+            }
+          }
           if (error instanceof ApiError && error.kind === 'interrupted' && reply.stopReason) {
             // 已收到 message_delta 的结束原因，只是缺了结尾的 message_stop
             reply = settleReply(reply, 'done', Date.now())
@@ -937,6 +1031,7 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
     cancelAnimationFrame(frame)
     void endBackgroundRun()
     updateReply(sessionId, reply)
+    invalidateConversationHistoryIndex(sessionId)
     set((state) => ({
       streaming: Object.fromEntries(
         Object.entries(state.streaming).filter(([id]) => id !== sessionId)
@@ -993,8 +1088,22 @@ const streamReply = async (sessionId: string, initial: AssistantMessage, request
       }
     }
     if (!groupContinues) {
-      // 队列在下一条消息可用时立即消费，不等标题/记忆等后台任务。
-      dispatchQueuedMessage(sessionId)
+      if (
+        reply.status === 'done' ||
+        (reply.status === 'stopped' && immediateDrafts.has(sessionId))
+      ) {
+        // 队列在下一条消息可用时立即消费，不等标题/记忆等后台任务。
+        dispatchQueuedMessage(sessionId)
+      } else if (reply.status === 'error' || reply.status === 'stopped') {
+        const pending = useMessageQueue.getState()
+        const hasQueued =
+          (pending.queues[sessionId]?.length ?? 0) > 0 ||
+          (pending.steering[sessionId]?.length ?? 0) > 0 ||
+          immediateDrafts.has(sessionId)
+        if (hasQueued) {
+          showToast('当前回复中断，排队消息已暂停发送')
+        }
+      }
     }
     if (useSettings.getState().autoReadAloud && reply.status === 'done' && !initial.voice) {
       const text = getReplyText(reply)
